@@ -1,0 +1,12 @@
+# Collie trick "warpgrid-dash". Check it with: collie trick check --run <this folder>
+id = "warpgrid-dash"
+name = "WarpGrid + MAKO"
+description = "Live WarpGrid GPU/KV telemetry and MAKO daemon/Collie status."
+about = "Polls the local WarpGrid /status endpoint (127.0.0.1:38471 by default, configurable via config.toml or WARPGRID_PORT) and checks the local mako-daemon and MAKO Collie Unix sockets. Displays tok/s, VRAM, KV cache, prefix cache hit rate, TTFT percentiles, Advisor alerts, and a quick Refresh button on your phone."
+version = "1.0.0"
+run = "program.ts"
+every = "10s"
+icon = "machine"
+places = ["dashboard", "status", "session", "belt"]
+env = ["WARPGRID_PORT"]
+contract = 1

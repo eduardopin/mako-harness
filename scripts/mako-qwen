@@ -1,0 +1,696 @@
+#!/usr/bin/env bash
+# mako-qwen — Comando único para subir WarpGrid (Qwen4-35B-A3B) + mako-daemon + MAKO v4.0 + Dashboard + Collie
+#
+# Uso:
+#   mako-qwen                       Sobe WarpGrid (--dashboard) + mako-daemon e abre MAKO v4 (com Collie socket)
+#   mako-qwen /caminho/projeto      Mesmo acima abrindo o workspace informado
+#   mako-qwen --dash                Abre o MAKO v4 e também lança mako-dash (GTK4) ao lado se houver GUI
+#   mako-qwen up                    Sobe WarpGrid (--dashboard) + mako-daemon em background e mostra URLs
+#   mako-qwen status                Mostra status ao vivo do WarpGrid, mako-daemon, Collie e GPU
+#   mako-qwen dash [--gui|--tui|--web]  Abre o Dashboard leve (auto: GTK4 mako-dash ou TUI mako dashboard)
+#   mako-qwen collie                Mostra status do Collie, durable cg-har, URLs do celular e comandos do Trick
+#   mako-qwen stop                  Encerra WarpGrid (instância mako-qwen) + mako-daemon
+#   mako-qwen logs                  Acompanha os logs do WarpGrid
+#   mako-qwen --prompt "texto"      Sobe (ou reutiliza) WarpGrid e executa 1 turno headless
+#   mako-qwen --stop-on-exit        Encerra o WarpGrid ao sair do MAKO
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+
+MAKO_BIN="${MAKO_BIN:-${HOME}/projects/mako/mako}"
+DAEMON_BIN="${MAKO_DAEMON_BIN:-${HOME}/projects/mako/mako-daemon}"
+TRICK_DIR="${MAKO_COLLIE_TRICK_DIR:-${HOME}/projects/mako/collie-trick/warpgrid-dash}"
+
+CU_LIB="${WARPGRID_CUDA_LIB:-${HOME}/projects/warpgrid/.cuda-toolchain/lib/python3.12/site-packages/nvidia/cu13/lib}"
+if [[ -d "$CU_LIB" && ":${LD_LIBRARY_PATH:-}:" != *":$CU_LIB:"* ]]; then
+    export LD_LIBRARY_PATH="$CU_LIB${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+fi
+
+if [[ -n "${WARPGRID_BIN:-}" && -x "${WARPGRID_BIN}" ]]; then
+    WG_BIN="$WARPGRID_BIN"
+elif [[ -x "$HOME/.local/libexec/warpgrid/warpgrid-cuda" ]]; then
+    WG_BIN="$HOME/.local/libexec/warpgrid/warpgrid-cuda"
+elif command -v warpgrid >/dev/null 2>&1; then
+    WG_BIN="$(command -v warpgrid)"
+else
+    WG_BIN=""
+fi
+
+DEFAULT_MODEL_SAFETENSORS="$HOME/projects/llm/models/warpgrid/Qwen4-35B-A3B-Q3-warpgrid"
+DEFAULT_MODEL_GGUF="$HOME/projects/llm/models/gguf/Qwen4-35B-A3B-UD-Q3_K_XL/UD-Q3_K_XL/Qwen4-35B-A3B-UD-Q3_K_XL-00001-of-00002.gguf"
+
+if [[ -n "${WARPGRID_MODEL:-}" ]]; then
+    MODEL_PATH="$WARPGRID_MODEL"
+elif [[ -d "$DEFAULT_MODEL_SAFETENSORS" && -f "$DEFAULT_MODEL_SAFETENSORS/config.json" ]]; then
+    MODEL_PATH="$DEFAULT_MODEL_SAFETENSORS"
+elif [[ -f "$DEFAULT_MODEL_GGUF" ]]; then
+    MODEL_PATH="$DEFAULT_MODEL_GGUF"
+else
+    MODEL_PATH=""
+fi
+
+INSTANCE="${WARPGRID_INSTANCE:-mako-qwen}"
+PORT="${WARPGRID_PORT:-38471}"
+MODEL_NAME="${MAKO_MODEL_NAME:-Qwen4-35B-A3B}"
+START_TIMEOUT_MS="${WARPGRID_START_TIMEOUT_MS:-180000}"
+HEAVY_LOCK="${XDG_CACHE_HOME:-${HOME}/.cache}/mako/heavy.lock"
+
+UID_NUM="$(id -u)"
+RUNTIME_BASE="${XDG_RUNTIME_DIR:-/tmp/mako-${UID_NUM}}"
+DAEMON_DIR="$RUNTIME_BASE/mako"
+DAEMON_SOCK="${MAKO_DAEMON_SOCKET:-$DAEMON_DIR/daemon.sock}"
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/mako"
+DAEMON_DB="${MAKO_DAEMON_DB:-$STATE_DIR/mako.db}"
+DAEMON_LOG="/tmp/mako-daemon-${UID_NUM}.log"
+
+if [[ -n "${MAKO_COLLIE_SOCKET:-}" ]]; then
+    COLLIE_SOCK="$MAKO_COLLIE_SOCKET"
+elif [[ -n "${COLLIE_DURABLE_SOCKET:-}" ]]; then
+    COLLIE_SOCK="$COLLIE_DURABLE_SOCKET"
+elif [[ -d "/run/user/${UID_NUM}" ]]; then
+    COLLIE_SOCK="/run/user/${UID_NUM}/mako/collie.sock"
+else
+    COLLIE_SOCK="$RUNTIME_BASE/mako/collie.sock"
+fi
+
+ACTION="run"      # run | up | start | status | stop | logs | dash | collie | help
+DASH_MODE="auto"  # auto | gui | tui | web
+WORKSPACE=""
+STOP_ON_EXIT=0
+FORCE_GPU=0
+WAIT_LOCK=0
+NO_COLLIE=0
+LAUNCH_DASH=0
+MAKO_ARGS=()
+WG_EXTRA_ARGS=()
+
+if [[ $# -ge 1 ]]; then
+    case "$1" in
+        up|start|status|stop|logs|dash|collie|help)
+            ACTION="$1"
+            shift
+            ;;
+        -h|--help)
+            ACTION="help"
+            shift
+            ;;
+    esac
+fi
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --port)
+            PORT="${2:?--port requer um número}"
+            shift 2
+            ;;
+        --model-path)
+            MODEL_PATH="${2:?--model-path requer um caminho}"
+            shift 2
+            ;;
+        --model)
+            MODEL_NAME="${2:?--model requer um nome}"
+            shift 2
+            ;;
+        --instance)
+            INSTANCE="${2:?--instance requer um nome}"
+            shift 2
+            ;;
+        --stop-on-exit)
+            STOP_ON_EXIT=1
+            shift
+            ;;
+        --force)
+            FORCE_GPU=1
+            shift
+            ;;
+        --wait-lock)
+            WAIT_LOCK=1
+            shift
+            ;;
+        --no-tui)
+            ACTION="up"
+            shift
+            ;;
+        --no-collie)
+            NO_COLLIE=1
+            shift
+            ;;
+        --collie-socket)
+            COLLIE_SOCK="${2:?--collie-socket requer um caminho}"
+            NO_COLLIE=0
+            shift 2
+            ;;
+        --dash)
+            LAUNCH_DASH=1
+            shift
+            ;;
+        --gui)
+            if [[ "$ACTION" == "dash" ]]; then
+                DASH_MODE="gui"
+            else
+                MAKO_ARGS+=("$1")
+            fi
+            shift
+            ;;
+        --tui)
+            if [[ "$ACTION" == "dash" ]]; then
+                DASH_MODE="tui"
+            else
+                MAKO_ARGS+=("$1")
+            fi
+            shift
+            ;;
+        --web)
+            if [[ "$ACTION" == "dash" ]]; then
+                DASH_MODE="web"
+            else
+                MAKO_ARGS+=("$1")
+            fi
+            shift
+            ;;
+        --workspace)
+            WORKSPACE="${2:?--workspace requer um diretório}"
+            shift 2
+            ;;
+        --max-seq-len|--vram-budget|--ram-budget|--tc-dtype|--moe-tc-dtype|--prefill-mode|--kv-dtype|--ssd-cache|--ssd-cache-gb|--head-screen-bits|--dry-multiplier|--dry-base|--dry-allowed-length|--dry-penalty-last-n|--default-thinking-budget|--reserve-answer-tokens)
+            WG_EXTRA_ARGS+=("$1" "${2:?$1 requer argumento}")
+            shift 2
+            ;;
+        -h|--help)
+            ACTION="help"
+            shift
+            ;;
+        *)
+            if [[ "$ACTION" == "run" && -z "$WORKSPACE" && "$1" != -* && -d "$1" ]]; then
+                WORKSPACE="$1"
+            else
+                MAKO_ARGS+=("$1")
+            fi
+            shift
+            ;;
+    esac
+done
+
+ENDPOINT="http://127.0.0.1:${PORT}"
+DASHBOARD_URL="${ENDPOINT}/dashboard"
+
+find_collie_bin() {
+    if [[ -n "${COLLIE_BIN:-}" && -x "${COLLIE_BIN}" ]]; then
+        printf '%s\n' "$COLLIE_BIN"
+    elif command -v collie >/dev/null 2>&1; then
+        command -v collie
+    elif [[ -x "$HOME/.local/bin/collie" ]]; then
+        printf '%s\n' "$HOME/.local/bin/collie"
+    else
+        return 1
+    fi
+}
+
+find_mako_dash_bin() {
+    if [[ -n "${MAKO_DASH_BIN:-}" && -x "${MAKO_DASH_BIN}" ]]; then
+        printf '%s\n' "$MAKO_DASH_BIN"
+    elif [[ -x "${HOME}/projects/mako/mako-dash" ]]; then
+        printf '%s\n' "${HOME}/projects/mako/mako-dash"
+    elif [[ -x "$REPO_ROOT/mako-dash" ]]; then
+        printf '%s\n' "$REPO_ROOT/mako-dash"
+    elif command -v mako-dash >/dev/null 2>&1; then
+        command -v mako-dash
+    else
+        return 1
+    fi
+}
+
+find_chrome_bin() {
+    local cand
+    for cand in google-chrome chromium chromium-browser brave-browser; do
+        if command -v "$cand" >/dev/null 2>&1; then
+            command -v "$cand"
+            return 0
+        fi
+    done
+    return 1
+}
+
+has_gui_display() {
+    [[ -n "${DISPLAY:-}" || -n "${WAYLAND_DISPLAY:-}" ]]
+}
+
+if [[ "$ACTION" == "help" ]]; then
+    DASH_FOUND="$(find_mako_dash_bin 2>/dev/null || echo '(não instalado — fallback TUI)')"
+    COLLIE_FOUND="$(find_collie_bin 2>/dev/null || echo '(não instalado)')"
+    cat <<EOF
+mako-qwen — Sobe WarpGrid (Qwen4-35B-A3B) + mako-daemon + MAKO v4.0 + Dashboard + Collie em 1 comando.
+
+Uso:
+  mako-qwen [pasta] [opções...]     Sobe WarpGrid (--dashboard) + mako-daemon e abre o MAKO v4
+  mako-qwen up                      Sobe WarpGrid + mako-daemon em background e mostra URLs/Collie
+  mako-qwen status                  Mostra status do WarpGrid, mako-daemon, Collie e GPU
+  mako-qwen dash [--gui|--tui|--web]
+                                    Abre o Dashboard leve (auto: GTK4 mako-dash se houver GUI, senão TUI)
+                                      --gui  Força mako-dash (GTK4 nativo, ~15 MB RAM, 0 MB VRAM)
+                                      --tui  Força mako dashboard TUI (~8 MB RAM, headless/SSH)
+                                      --web  Abre Chrome efêmero (--app --disable-gpu) em ${DASHBOARD_URL}
+  mako-qwen collie                  Mostra status do Collie, durable cg-har, URLs do celular e comandos do Trick
+  mako-qwen stop                    Para WarpGrid (instância $INSTANCE) e mako-daemon
+  mako-qwen logs                    Acompanha os logs da instância WarpGrid
+  mako-qwen help                    Mostra esta ajuda
+
+Opções:
+  --port <N>                        Porta HTTP do WarpGrid (padrão: $PORT)
+  --model-path <caminho>            Pasta safetensors ou arquivo .gguf (padrão: ${MODEL_PATH:-<não encontrado>})
+  --model <nome>                    Nome do modelo passado ao MAKO (padrão: $MODEL_NAME)
+  --instance <nome>                 Nome da instância WarpGrid (padrão: $INSTANCE)
+  --dash                            Com 'mako-qwen', abre mako-dash (GTK4) em paralelo se houver GUI
+  --collie-socket <caminho>         Socket durable do MAKO para Collie (padrão: $COLLIE_SOCK)
+  --no-collie                       Desativa --collie-socket automático ao abrir o MAKO
+  --stop-on-exit                    Encerra o WarpGrid ao sair do MAKO (padrão: mantém aquecido)
+  --wait-lock                       Aguarda $HEAVY_LOCK liberar se ocupado
+  --force                           Ignora aviso de heavy.lock e sobe imediatamente
+  (demais flags como --prompt, --restricted, --safe-mode, --no-alt-screen vão direto para o MAKO)
+
+Binários e caminhos:
+  MAKO:          $MAKO_BIN
+  mako-daemon:   $DAEMON_BIN
+  mako-dash:     $DASH_FOUND
+  WarpGrid:      ${WG_BIN:-<não encontrado>}
+  Collie:        $COLLIE_FOUND
+  Collie socket: $COLLIE_SOCK
+EOF
+    exit 0
+fi
+
+wg_online() {
+    curl -fsS --max-time 1 "${ENDPOINT}/status" >/dev/null 2>&1 || \
+    curl -fsS --max-time 1 "${ENDPOINT}/health" >/dev/null 2>&1
+}
+
+daemon_running() {
+    [[ -S "$DAEMON_SOCK" ]] && pgrep -f "$DAEMON_BIN.*--socket $DAEMON_SOCK" >/dev/null 2>&1
+}
+
+collie_info_lines() {
+    local cbin status_txt state local_url tailnet_url
+    if ! cbin="$(find_collie_bin)"; then
+        echo "  • Collie:       não instalado (instale ou adicione ao PATH)"
+        return 0
+    fi
+    status_txt="$("$cbin" status --plain 2>/dev/null || "$cbin" status 2>/dev/null || true)"
+    if grep -q "is running" <<<"$status_txt"; then
+        state="ONLINE"
+    else
+        state="OFFLINE"
+    fi
+    local_url="$(awk '/^[[:space:]]*local[[:space:]]+http/ {print $2; exit}' <<<"$status_txt")"
+    local_url="${local_url:-http://127.0.0.1:8787}"
+    tailnet_url="$("$cbin" url 2>/dev/null | head -n1 || true)"
+    if [[ -z "$tailnet_url" ]]; then
+        tailnet_url="$(awk '/^[[:space:]]*tailnet[[:space:]]+http/ {print $2; exit}' <<<"$status_txt")"
+    fi
+    if [[ -n "$tailnet_url" ]]; then
+        echo "  • Collie:       ${state} · local ${local_url} · tailnet ${tailnet_url}"
+    else
+        echo "  • Collie:       ${state} · local ${local_url}"
+    fi
+}
+
+print_runtime_summary() {
+    local wg_state daemon_state
+    if wg_online; then wg_state="ONLINE"; else wg_state="OFFLINE"; fi
+    if daemon_running; then daemon_state="ONLINE"; else daemon_state="OFFLINE"; fi
+
+    echo "[mako-qwen] Resumo do ambiente:"
+    echo "  • WarpGrid:     ${wg_state} · API ${ENDPOINT}/v1/chat/completions"
+    echo "  • Dashboard:    ${DASHBOARD_URL}  (leve: mako-qwen dash)"
+    echo "  • mako-daemon:  ${daemon_state} · ${DAEMON_SOCK}"
+    collie_info_lines
+    if [[ "$NO_COLLIE" -eq 0 ]]; then
+        echo "  • MAKO Collie:  ${COLLIE_SOCK} (durable cg-har)"
+    else
+        echo "  • MAKO Collie:  desativado (--no-collie)"
+    fi
+}
+
+ensure_daemon() {
+    mkdir -p "$DAEMON_DIR" "$STATE_DIR"
+    chmod 0700 "$DAEMON_DIR" "$STATE_DIR" 2>/dev/null || true
+
+    if daemon_running; then
+        return 0
+    fi
+    if [[ ! -x "$DAEMON_BIN" ]]; then
+        echo "[mako-qwen] Aviso: mako-daemon não encontrado em $DAEMON_BIN (seguindo sem daemon)." >&2
+        return 0
+    fi
+
+    echo "[mako-qwen] Subindo mako-daemon em $DAEMON_SOCK ..."
+    nohup "$DAEMON_BIN" --socket "$DAEMON_SOCK" --db "$DAEMON_DB" >"$DAEMON_LOG" 2>&1 </dev/null &
+    for _ in $(seq 1 40); do
+        [[ -S "$DAEMON_SOCK" ]] && return 0
+        sleep 0.05
+    done
+    echo "[mako-qwen] Aviso: mako-daemon demorou para abrir socket (veja $DAEMON_LOG)." >&2
+}
+
+ensure_warpgrid() {
+    if wg_online; then
+        echo "[mako-qwen] WarpGrid já está ONLINE em $ENDPOINT (reutilizando)."
+        return 0
+    fi
+
+    if [[ -z "$WG_BIN" || ! -x "$WG_BIN" ]]; then
+        echo "[mako-qwen] Erro: binário do WarpGrid não encontrado." >&2
+        exit 1
+    fi
+
+    if [[ -z "$MODEL_PATH" || ! -e "$MODEL_PATH" ]]; then
+        echo "[mako-qwen] Erro: modelo Qwen não encontrado. Passe --model-path <caminho>." >&2
+        exit 1
+    fi
+
+    if [[ "$FORCE_GPU" -eq 0 && -e "$HEAVY_LOCK" ]]; then
+        if ! flock -n "$HEAVY_LOCK" true 2>/dev/null; then
+            if [[ "$WAIT_LOCK" -eq 1 ]]; then
+                echo "[mako-qwen] Aguardando heavy.lock (outro job GPU do squad em andamento)..."
+                flock "$HEAVY_LOCK" true
+            else
+                echo "[mako-qwen] AVISO: Outro job do squad está segurando $HEAVY_LOCK no momento." >&2
+                echo "            Use 'mako-qwen --wait-lock' para aguardar liberar, ou 'mako-qwen --force' para subir mesmo assim." >&2
+                exit 2
+            fi
+        fi
+    fi
+
+    local has_dash_flag=0 has_max_seq=0 has_kv_dtype=0 has_head_offload=0 has_hybrid_cpu=0 arg
+    local has_models_dir=0 has_dry_mult=0 has_dry_allow=0 has_reserve_ans=0
+    for arg in "${WG_EXTRA_ARGS[@]}"; do
+        [[ "$arg" == "--dashboard" ]] && has_dash_flag=1
+        [[ "$arg" == "--max-seq-len" || "$arg" == "--max-seq" ]] && has_max_seq=1
+        [[ "$arg" == "--kv-dtype" ]] && has_kv_dtype=1
+        [[ "$arg" == "--head-screen-offload" ]] && has_head_offload=1
+        [[ "$arg" == "--hybrid-cpu-miss" ]] && has_hybrid_cpu=1
+        [[ "$arg" == "--models-dir" ]] && has_models_dir=1
+        [[ "$arg" == "--dry-multiplier" ]] && has_dry_mult=1
+        [[ "$arg" == "--dry-allowed-length" ]] && has_dry_allow=1
+        [[ "$arg" == "--reserve-answer-tokens" ]] && has_reserve_ans=1
+    done
+
+    local wg_cmd=(
+        "$WG_BIN" start
+        --model "$MODEL_PATH"
+        --instance "$INSTANCE"
+        --port "$PORT"
+        --start-timeout-ms "$START_TIMEOUT_MS"
+    )
+    if [[ "$has_models_dir" -eq 0 ]]; then
+        local default_roots="${WARPGRID_MODELS_DIR:-$HOME/projects/llm/models/warpgrid,$HOME/projects/llm/models/gguf}"
+        wg_cmd+=(--models-dir "$default_roots")
+    fi
+    if [[ "$has_dash_flag" -eq 0 ]]; then
+        wg_cmd+=(--dashboard)
+    fi
+    if [[ "$has_max_seq" -eq 0 ]]; then
+        wg_cmd+=(--max-seq-len 65536)
+    fi
+    if [[ -d "$MODEL_PATH" ]]; then
+        if [[ "$has_kv_dtype" -eq 0 ]]; then
+            wg_cmd+=(--kv-dtype fp8)
+        fi
+        if [[ "$has_head_offload" -eq 0 ]]; then
+            wg_cmd+=(--head-screen-offload)
+        fi
+        if [[ "$has_hybrid_cpu" -eq 0 ]]; then
+            wg_cmd+=(--hybrid-cpu-miss)
+        fi
+        if [[ "$has_dry_mult" -eq 0 ]]; then
+            wg_cmd+=(--dry-multiplier 0.8)
+        fi
+        if [[ "$has_dry_allow" -eq 0 ]]; then
+            wg_cmd+=(--dry-allowed-length 4)
+        fi
+        if [[ "$has_reserve_ans" -eq 0 ]]; then
+            wg_cmd+=(--reserve-answer-tokens 4096)
+        fi
+    fi
+    wg_cmd+=("${WG_EXTRA_ARGS[@]}")
+
+    echo "[mako-qwen] Subindo WarpGrid SPEC-20A+B+C (--dashboard, 64K, FP8 KV, Q6 Certified Screen, hybrid CPU-miss) com $(basename "$MODEL_PATH") em $ENDPOINT ..."
+    "${wg_cmd[@]}"
+
+    for _ in $(seq 1 30); do
+        if wg_online; then
+            echo "[mako-qwen] WarpGrid ONLINE em $ENDPOINT (modelo: $MODEL_NAME, dashboard: $DASHBOARD_URL)"
+            return 0
+        fi
+        sleep 0.5
+    done
+    echo "[mako-qwen] Erro: WarpGrid não respondeu em $ENDPOINT. Veja 'mako-qwen logs'." >&2
+    exit 1
+}
+
+run_dash() {
+    local dash_bin="" chrome_bin="" web_tmpdir=""
+    case "$DASH_MODE" in
+        auto)
+            if has_gui_display && dash_bin="$(find_mako_dash_bin 2>/dev/null)"; then
+                echo "[mako-qwen] Abrindo mako-dash (GTK4) em $ENDPOINT ..."
+                exec "$dash_bin" --endpoint "$ENDPOINT"
+            else
+                echo "[mako-qwen] Abrindo mako dashboard (TUI) em $ENDPOINT ..."
+                exec "$MAKO_BIN" dashboard --endpoint "$ENDPOINT"
+            fi
+            ;;
+        tui)
+            exec "$MAKO_BIN" dashboard --endpoint "$ENDPOINT"
+            ;;
+        gui)
+            if ! has_gui_display; then
+                echo "[mako-qwen] Erro: --gui requer sessão gráfica (\$DISPLAY ou \$WAYLAND_DISPLAY)." >&2
+                echo "            Em servidor headless ou SSH, use: mako-qwen dash --tui" >&2
+                exit 1
+            fi
+            if ! dash_bin="$(find_mako_dash_bin 2>/dev/null)"; then
+                echo "[mako-qwen] Erro: binário 'mako-dash' (GTK4) não encontrado." >&2
+                echo "            Compile com 'make mako-dash' ou use: mako-qwen dash --tui" >&2
+                exit 1
+            fi
+            exec "$dash_bin" --endpoint "$ENDPOINT"
+            ;;
+        web)
+            if ! has_gui_display; then
+                echo "[mako-qwen] Erro: --web requer sessão gráfica (\$DISPLAY ou \$WAYLAND_DISPLAY)." >&2
+                echo "            Em servidor headless ou SSH, use: mako-qwen dash --tui" >&2
+                exit 1
+            fi
+            if ! chrome_bin="$(find_chrome_bin 2>/dev/null)"; then
+                echo "[mako-qwen] Erro: nenhum navegador Chromium/Chrome encontrado no PATH." >&2
+                echo "            Use: mako-qwen dash --tui   ou abra ${DASHBOARD_URL} manualmente." >&2
+                exit 1
+            fi
+            web_tmpdir="$(mktemp -d -t mako-dash-web-XXXXXX)"
+            trap 'rm -rf "${web_tmpdir:-}"' EXIT INT TERM
+            echo "[mako-qwen] Abrindo Dashboard Web efêmero (${DASHBOARD_URL}) via $(basename "$chrome_bin") ..."
+            "$chrome_bin" \
+                --app="${DASHBOARD_URL}" \
+                --user-data-dir="$web_tmpdir" \
+                --no-first-run \
+                --disable-extensions \
+                --disable-gpu \
+                --disable-software-rasterizer \
+                --window-size=960,640
+            ;;
+    esac
+}
+
+run_collie_info() {
+    local cbin tailnet_url trick_path
+    trick_path="$TRICK_DIR"
+    if [[ ! -d "$trick_path" && -d "$REPO_ROOT/collie-trick/warpgrid-dash" ]]; then
+        trick_path="$REPO_ROOT/collie-trick/warpgrid-dash"
+    fi
+
+    echo "=== Collie Service ==="
+    if cbin="$(find_collie_bin)"; then
+        "$cbin" status --plain 2>/dev/null || "$cbin" status 2>/dev/null || echo "(collie status indisponível)"
+        echo ""
+        echo "=== Collie Durable Agents (cg-har) ==="
+        "$cbin" durable list 2>/dev/null || echo "(nenhum durable agent listado)"
+        if [[ -S "$COLLIE_SOCK" ]]; then
+            echo "MAKO socket: ATIVO em $COLLIE_SOCK"
+        else
+            echo "MAKO socket: OFFLINE ($COLLIE_SOCK — iniciado automaticamente por 'mako-qwen')"
+        fi
+        echo ""
+        echo "=== URLs (Celular / Browser) ==="
+        echo "  • Collie local:        http://127.0.0.1:8787"
+        tailnet_url="$("$cbin" url 2>/dev/null | head -n1 || true)"
+        if [[ -n "$tailnet_url" ]]; then
+            echo "  • Collie Tailnet:      ${tailnet_url}"
+        fi
+        echo "  • WarpGrid Dashboard:  ${DASHBOARD_URL}"
+        echo ""
+        echo "=== WarpGrid + MAKO Collie Trick ==="
+        "$cbin" tricks status 2>/dev/null || true
+    else
+        echo "Collie não encontrado no PATH nem em $HOME/.local/bin/collie."
+        echo ""
+        echo "=== URLs ==="
+        echo "  • Collie local (padrão): http://127.0.0.1:8787"
+        echo "  • WarpGrid Dashboard:    ${DASHBOARD_URL}"
+    fi
+    echo ""
+    echo "Comandos prontos para ativar o Trick no celular (ação do operador):"
+    echo "  collie trick check --run ${trick_path}"
+    echo "  collie trick add ${trick_path}"
+    echo "  collie trick on warpgrid-dash"
+    echo "  collie tricks on"
+}
+
+is_headless_mako_args() {
+    local a
+    for a in "${MAKO_ARGS[@]}"; do
+        case "$a" in
+            --prompt|--snapshot|--warpgrid-status|--setup|--models|--skills|--map|--mcp|--list-profiles|--insights)
+                return 0
+                ;;
+        esac
+    done
+    return 1
+}
+
+has_collie_socket_arg() {
+    local a
+    for a in "${MAKO_ARGS[@]}"; do
+        [[ "$a" == "--collie-socket" ]] && return 0
+    done
+    return 1
+}
+
+case "$ACTION" in
+    dash)
+        run_dash
+        exit 0
+        ;;
+    collie)
+        run_collie_info
+        exit 0
+        ;;
+    status)
+        echo "=== WarpGrid ($INSTANCE @ $ENDPOINT) ==="
+        if wg_online; then
+            echo "Estado: ONLINE"
+            echo "Dashboard: ${DASHBOARD_URL}"
+            "$MAKO_BIN" --warpgrid-status --endpoint "$ENDPOINT"
+        else
+            echo "Estado: OFFLINE"
+            echo "Dashboard: ${DASHBOARD_URL} (quando online)"
+        fi
+        echo ""
+        echo "=== mako-daemon ($DAEMON_SOCK) ==="
+        if daemon_running; then
+            echo "Estado: ONLINE (PID $(pgrep -f "$DAEMON_BIN.*--socket $DAEMON_SOCK" | head -n1))"
+        else
+            echo "Estado: OFFLINE"
+        fi
+        echo ""
+        echo "=== Collie & Dashboard ==="
+        collie_info_lines
+        if [[ -S "$COLLIE_SOCK" ]]; then
+            echo "  • MAKO Collie:  ATIVO ($COLLIE_SOCK)"
+        else
+            echo "  • MAKO Collie:  OFFLINE ($COLLIE_SOCK)"
+        fi
+        echo "  • Dashboard:    mako-qwen dash  (--gui | --tui | --web)"
+        echo ""
+        echo "=== GPU / heavy.lock ==="
+        if [[ -e "$HEAVY_LOCK" ]] && ! flock -n "$HEAVY_LOCK" true 2>/dev/null; then
+            echo "heavy.lock: OCUPADO (outro job do squad rodando)"
+        else
+            echo "heavy.lock: LIVRE"
+        fi
+        nvidia-smi --query-gpu=name,memory.used,memory.total,utilization.gpu --format=csv,noheader 2>/dev/null || true
+        exit 0
+        ;;
+    stop)
+        if [[ -n "$WG_BIN" && -x "$WG_BIN" ]]; then
+            echo "[mako-qwen] Parando WarpGrid ($INSTANCE)..."
+            "$WG_BIN" stop --instance "$INSTANCE" 2>/dev/null || true
+        fi
+        if daemon_running; then
+            echo "[mako-qwen] Parando mako-daemon..."
+            pkill -TERM -f "$DAEMON_BIN.*--socket $DAEMON_SOCK" 2>/dev/null || true
+        fi
+        echo "[mako-qwen] Encerrado."
+        exit 0
+        ;;
+    logs)
+        if [[ -z "$WG_BIN" || ! -x "$WG_BIN" ]]; then
+            echo "[mako-qwen] Erro: binário do WarpGrid não encontrado." >&2
+            exit 1
+        fi
+        exec "$WG_BIN" logs --instance "$INSTANCE" --tail 80 -f
+        ;;
+    up|start)
+        ensure_warpgrid
+        ensure_daemon
+        print_runtime_summary
+        echo "  • Abrir TUI:    mako-qwen [pasta]"
+        echo "  • Collie/Phone: mako-qwen collie"
+        exit 0
+        ;;
+    run)
+        ensure_warpgrid
+        ensure_daemon
+
+        if ! is_headless_mako_args; then
+            print_runtime_summary
+        fi
+
+        DASH_PID=""
+        if [[ "$LAUNCH_DASH" -eq 1 ]]; then
+            if has_gui_display && DASH_FOUND_BIN="$(find_mako_dash_bin 2>/dev/null)"; then
+                echo "[mako-qwen] Abrindo mako-dash (GTK4) em paralelo..."
+                "$DASH_FOUND_BIN" --endpoint "$ENDPOINT" >/dev/null 2>&1 &
+                DASH_PID=$!
+            else
+                echo "[mako-qwen] Aviso: --dash requer GUI + mako-dash; use 'mako-qwen dash --tui' em outro terminal." >&2
+            fi
+        fi
+
+        cleanup_run() {
+            if [[ -n "${DASH_PID:-}" ]] && kill -0 "$DASH_PID" 2>/dev/null; then
+                kill -TERM "$DASH_PID" 2>/dev/null || true
+                wait "$DASH_PID" 2>/dev/null || true
+            fi
+            if [[ "$STOP_ON_EXIT" -eq 1 && -n "$WG_BIN" && -x "$WG_BIN" ]]; then
+                "$WG_BIN" stop --instance "$INSTANCE" >/dev/null 2>&1 || true
+            fi
+        }
+
+        if [[ "$STOP_ON_EXIT" -eq 1 || -n "$DASH_PID" ]]; then
+            trap cleanup_run EXIT INT TERM
+        fi
+
+        CMD=("$MAKO_BIN" --endpoint "$ENDPOINT" --model "$MODEL_NAME")
+        if [[ -S "$DAEMON_SOCK" ]]; then
+            CMD+=(--daemon-socket "$DAEMON_SOCK" --attach)
+        fi
+        if [[ "$NO_COLLIE" -eq 0 ]] && ! has_collie_socket_arg; then
+            mkdir -p "$(dirname "$COLLIE_SOCK")"
+            chmod 0700 "$(dirname "$COLLIE_SOCK")" 2>/dev/null || true
+            CMD+=(--collie-socket "$COLLIE_SOCK")
+        fi
+        if [[ -n "$WORKSPACE" ]]; then
+            CMD+=(--workspace "$WORKSPACE")
+        else
+            CMD+=(--workspace "$(pwd)")
+        fi
+        CMD+=("${MAKO_ARGS[@]}")
+
+        if [[ "$STOP_ON_EXIT" -eq 1 || -n "$DASH_PID" ]]; then
+            "${CMD[@]}"
+        else
+            exec "${CMD[@]}"
+        fi
+        ;;
+esac

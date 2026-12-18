@@ -1,0 +1,292 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mako.local/schemas/suite-manifest/v1/suite-manifest.schema.json",
+  "title": "WarpGrid + MAKO Suite Bundle Manifest",
+  "description": "Self-verifying manifest schema for a joint WarpGrid + MAKO Harness v4.4 release bundle.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "suite_version",
+    "mako_version",
+    "schema_version",
+    "created_utc",
+    "platform",
+    "arch",
+    "contract",
+    "budgets",
+    "binaries",
+    "symlinks",
+    "scripts",
+    "assets"
+  ],
+  "properties": {
+    "suite_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([.-][0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$",
+      "description": "Semantic or release version identifier for the joint WarpGrid + MAKO suite (e.g., 4.4.0)."
+    },
+    "mako_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([.-][0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$",
+      "description": "Semantic version of MAKO Harness packaged in this suite (e.g., 4.4.0)."
+    },
+    "schema_version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Manifest schema version (strictly 1)."
+    },
+    "created_utc": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+      "description": "UTC timestamp (ISO-8601) when the bundle was assembled."
+    },
+    "platform": {
+      "type": "string",
+      "enum": ["linux", "darwin", "windows"],
+      "description": "Target operating system."
+    },
+    "arch": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Target CPU architecture (e.g., x86_64, aarch64)."
+    },
+    "bundle_name": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$",
+      "description": "Human-readable bundle directory / archive stem (no path separators or traversal)."
+    },
+    "build_profile": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Compiler build profile used for MAKO binaries (e.g., release)."
+    },
+    "git_commit": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{7,40}(-dirty)?$|^unknown$",
+      "description": "MAKO git commit SHA captured at packaging time."
+    },
+    "contract": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Interoperability contract pinned between MAKO Harness v4.4 and WarpGrid.",
+      "required": [
+        "telemetry_schema_version",
+        "control_socket_protocol",
+        "ipc_protocol_version"
+      ],
+      "properties": {
+        "telemetry_schema_version": {
+          "type": "integer",
+          "const": 1,
+          "description": "WarpGrid /status & SSE telemetry schema version (Blueprint §4.2)."
+        },
+        "control_socket_protocol": {
+          "type": "string",
+          "const": "af_unix_0600_json",
+          "description": "Authenticated WarpGrid control socket transport protocol (0600 AF_UNIX JSON)."
+        },
+        "ipc_protocol_version": {
+          "type": "integer",
+          "const": 1,
+          "description": "MAKO client <-> mako-daemon AF_UNIX JSONL IPC protocol version."
+        }
+      }
+    },
+    "budgets": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Enforced release size and dependency budgets for core suite artifacts.",
+      "required": ["mako_max_bytes"],
+      "properties": {
+        "mako_max_bytes": {
+          "type": "integer",
+          "const": 12582912,
+          "description": "Maximum allowed stripped release size for bin/mako (12 MiB)."
+        }
+      }
+    },
+    "binaries": {
+      "type": "array",
+      "minItems": 2,
+      "contains": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": { "const": "mako" }
+        }
+      },
+      "description": "Bundled ELF executable artifacts (required: mako, mako-daemon; optional: mako-watchdog, mako-dash, warpgrid).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "relpath",
+          "version",
+          "sha256",
+          "size_bytes",
+          "linking",
+          "ldd_external_deps",
+          "ldd_external_dep_count"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "enum": [
+              "mako",
+              "mako-daemon",
+              "mako-watchdog",
+              "mako-dash",
+              "warpgrid"
+            ],
+            "description": "Canonical binary identifier within bin/."
+          },
+          "relpath": {
+            "type": "string",
+            "pattern": "^bin/[a-z0-9-]+$",
+            "description": "Relative path of the binary inside the bundle directory."
+          },
+          "version": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Version string reported by or assigned to the binary."
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "Lowercase hex SHA-256 digest of the packaged binary."
+          },
+          "size_bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Exact byte size of the packaged binary."
+          },
+          "linking": {
+            "type": "string",
+            "enum": [
+              "dynamic",
+              "static",
+              "static-pie"
+            ],
+            "description": "ELF linking classification."
+          },
+          "optional": {
+            "type": "boolean",
+            "description": "Whether this binary is an optional suite component (e.g., mako-dash for headless builds, warpgrid)."
+          },
+          "ldd_external_deps": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Non-standard shared libraries reported by ldd (excluding libc, libstdc++, libm, libgcc_s, ld-linux, linux-vdso)."
+          },
+          "ldd_external_dep_count": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Count of entries in ldd_external_deps."
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": { "name": { "const": "mako" } },
+              "required": ["name"]
+            },
+            "then": {
+              "properties": {
+                "size_bytes": { "maximum": 12582912 },
+                "ldd_external_deps": { "maxItems": 0 },
+                "ldd_external_dep_count": { "const": 0 }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "symlinks": {
+      "type": "array",
+      "description": "Compatibility symlinks created inside bin/ (e.g., cg-har -> mako, warp-harness -> mako).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "relpath", "target"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9-]+$"
+          },
+          "relpath": {
+            "type": "string",
+            "pattern": "^bin/[a-z0-9-]+$"
+          },
+          "target": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$"
+          }
+        }
+      }
+    },
+    "scripts": {
+      "type": "array",
+      "description": "Bundled executable wrapper scripts inside bin/ (e.g., bin/mako-qwen).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "relpath", "sha256", "size_bytes"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9-]+$"
+          },
+          "relpath": {
+            "type": "string",
+            "pattern": "^bin/[a-z0-9-]+$"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "optional": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "assets": {
+      "type": "array",
+      "minItems": 0,
+      "description": "Bundled data/integration assets inside share/ (e.g., share/collie-trick/warpgrid-dash/*).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["relpath", "sha256", "size_bytes"],
+        "properties": {
+          "component": {
+            "type": "string",
+            "minLength": 1
+          },
+          "relpath": {
+            "type": "string",
+            "pattern": "^share(/[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*)+$"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      }
+    }
+  }
+}

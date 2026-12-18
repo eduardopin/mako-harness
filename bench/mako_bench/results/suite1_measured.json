@@ -1,0 +1,668 @@
+{
+  "suite": "MAKO Harness v4 \u2014 Suite 1 System Microbenchmarks",
+  "schema_version": 1,
+  "host": {
+    "timestamp_utc": "2026-12-12T23:51:10Z",
+    "os": "linux",
+    "kernel": "7.0.0-48-generic",
+    "arch": "x86_64",
+    "cpu_model": "13th Gen Intel(R) Core(TM) i5-13450HX",
+    "cpu_cores": 16,
+    "ram_gib": 37.9,
+    "git_commit": "2f6133c"
+  },
+  "methodology": {
+    "runs_per_metric": 5,
+    "aggregation": "median",
+    "wall_clock_method": "CLOCK_MONOTONIC nanosecond timer (Python time.monotonic_ns) around direct subprocess exec",
+    "rss_method": "/usr/bin/time -v 'Maximum resident set size (kbytes)' / 1024",
+    "standard_ldd_excluded": [
+      "libc.so*",
+      "libstdc++.so*",
+      "libm.so*",
+      "libgcc_s.so*",
+      "ld-linux*.so*",
+      "linux-vdso.so*"
+    ],
+    "mako_build_flags": "BUILD=release (-O3 -s)"
+  },
+  "harnesses": [
+    {
+      "id": "mako",
+      "label": "MAKO v4 (mako)",
+      "is_mako": true,
+      "path": "/home/pin/projects/mako-wt-w5-bench-bundle/mako",
+      "resolved_path": "/home/pin/projects/mako-wt-w5-bench-bundle/mako",
+      "version": "mako v4 (BUILD=release -O3 -s)",
+      "size_bytes": 6845120,
+      "size_mb": 6.85,
+      "size_mib": 6.53,
+      "ldd": {
+        "linking": "dynamic",
+        "all_libs": [
+          "linux-vdso.so.1",
+          "libstdc++.so.6",
+          "libm.so.6",
+          "libgcc_s.so.1",
+          "libc.so.6",
+          "ld-linux-x86-64.so.2"
+        ],
+        "external_libs": [],
+        "external_count": 0,
+        "note": ""
+      },
+      "runtime_footprint": null,
+      "measurements": {
+        "help": {
+          "command": "mako --help",
+          "runs": 5,
+          "wall_ms_median": 3.501,
+          "wall_ms_min": 3.492,
+          "wall_ms_max": 3.561,
+          "wall_ms_samples": [
+            3.492,
+            3.495,
+            3.501,
+            3.552,
+            3.561
+          ],
+          "peak_rss_mib_median": 4.7,
+          "peak_rss_mib_min": 4.63,
+          "peak_rss_mib_max": 4.84,
+          "peak_rss_kib_samples": [
+            4800,
+            4744,
+            4884,
+            4812,
+            4952
+          ]
+        },
+        "demo_snapshot": {
+          "command": "mako --demo --snapshot --plain",
+          "runs": 5,
+          "wall_ms_median": 3.491,
+          "wall_ms_min": 3.476,
+          "wall_ms_max": 3.591,
+          "wall_ms_samples": [
+            3.514,
+            3.591,
+            3.491,
+            3.482,
+            3.476
+          ],
+          "peak_rss_mib_median": 5.98,
+          "peak_rss_mib_min": 5.73,
+          "peak_rss_mib_max": 6.13,
+          "peak_rss_kib_samples": [
+            5872,
+            6128,
+            6276,
+            6096,
+            6272
+          ]
+        }
+      }
+    },
+    {
+      "id": "mako-daemon",
+      "label": "MAKO v4 (mako-daemon)",
+      "is_mako": true,
+      "path": "/home/pin/projects/mako-wt-w5-bench-bundle/mako-daemon",
+      "resolved_path": "/home/pin/projects/mako-wt-w5-bench-bundle/mako-daemon",
+      "version": "mako-daemon v4 (mako-ipc v1)",
+      "size_bytes": 2116744,
+      "size_mb": 2.12,
+      "size_mib": 2.02,
+      "ldd": {
+        "linking": "dynamic",
+        "all_libs": [
+          "linux-vdso.so.1",
+          "libstdc++.so.6",
+          "libm.so.6",
+          "libgcc_s.so.1",
+          "libc.so.6",
+          "ld-linux-x86-64.so.2"
+        ],
+        "external_libs": [],
+        "external_count": 0,
+        "note": ""
+      },
+      "runtime_footprint": null,
+      "measurements": {
+        "help": {
+          "command": "mako-daemon --help",
+          "runs": 5,
+          "wall_ms_median": 1.563,
+          "wall_ms_min": 1.344,
+          "wall_ms_max": 3.555,
+          "wall_ms_samples": [
+            3.555,
+            1.563,
+            1.415,
+            1.344,
+            3.354
+          ],
+          "peak_rss_mib_median": 4.26,
+          "peak_rss_mib_min": 4.15,
+          "peak_rss_mib_max": 4.32,
+          "peak_rss_kib_samples": [
+            4360,
+            4300,
+            4424,
+            4252,
+            4384
+          ]
+        }
+      }
+    },
+    {
+      "id": "claude",
+      "label": "Claude Code (claude)",
+      "is_mako": false,
+      "path": "/home/pin/.local/bin/claude",
+      "resolved_path": "/home/pin/.local/share/claude/versions/2.1.346",
+      "version": "2.1.346 (Claude Code)",
+      "size_bytes": 305488744,
+      "size_mb": 305.49,
+      "size_mib": 291.34,
+      "ldd": {
+        "linking": "dynamic",
+        "all_libs": [
+          "linux-vdso.so.1",
+          "librt.so.1",
+          "libc.so.6",
+          "ld-linux-x86-64.so.2",
+          "libpthread.so.0",
+          "libdl.so.2",
+          "libm.so.6"
+        ],
+        "external_libs": [
+          "librt.so.1",
+          "libpthread.so.0",
+          "libdl.so.2"
+        ],
+        "external_count": 3,
+        "note": ""
+      },
+      "runtime_footprint": null,
+      "measurements": {
+        "help": {
+          "command": "claude --help",
+          "runs": 5,
+          "wall_ms_median": 31.838,
+          "wall_ms_min": 31.753,
+          "wall_ms_max": 63.698,
+          "wall_ms_samples": [
+            31.838,
+            31.894,
+            31.835,
+            63.698,
+            31.753
+          ],
+          "peak_rss_mib_median": 72.0,
+          "peak_rss_mib_min": 71.92,
+          "peak_rss_mib_max": 72.25,
+          "peak_rss_kib_samples": [
+            73920,
+            73732,
+            73708,
+            73980,
+            73648
+          ]
+        },
+        "version": {
+          "command": "claude --version",
+          "runs": 5,
+          "wall_ms_median": 15.716,
+          "wall_ms_min": 7.632,
+          "wall_ms_max": 15.753,
+          "wall_ms_samples": [
+            7.632,
+            15.716,
+            7.633,
+            15.753,
+            15.731
+          ],
+          "peak_rss_mib_median": 34.07,
+          "peak_rss_mib_min": 34.07,
+          "peak_rss_mib_max": 34.35,
+          "peak_rss_kib_samples": [
+            34892,
+            34888,
+            34888,
+            35016,
+            35172
+          ]
+        }
+      }
+    },
+    {
+      "id": "codex",
+      "label": "OpenAI Codex (codex)",
+      "is_mako": false,
+      "path": "/home/pin/.local/bin/codex",
+      "resolved_path": "/home/pin/.codex/packages/standalone/releases/0.155.1-x86_64-unknown-linux-musl/bin/codex",
+      "version": "codex-cli 0.155.1",
+      "size_bytes": 269273536,
+      "size_mb": 269.27,
+      "size_mib": 256.8,
+      "ldd": {
+        "linking": "static-pie",
+        "all_libs": [],
+        "external_libs": [],
+        "external_count": 0,
+        "note": "statically linked"
+      },
+      "runtime_footprint": null,
+      "measurements": {
+        "help": {
+          "command": "codex --help",
+          "runs": 5,
+          "wall_ms_median": 7.569,
+          "wall_ms_min": 7.51,
+          "wall_ms_max": 15.69,
+          "wall_ms_samples": [
+            15.69,
+            7.697,
+            7.566,
+            7.569,
+            7.51
+          ],
+          "peak_rss_mib_median": 24.35,
+          "peak_rss_mib_min": 23.98,
+          "peak_rss_mib_max": 24.47,
+          "peak_rss_kib_samples": [
+            24744,
+            24932,
+            25056,
+            25000,
+            24552
+          ]
+        },
+        "version": {
+          "command": "codex --version",
+          "runs": 5,
+          "wall_ms_median": 7.62,
+          "wall_ms_min": 7.555,
+          "wall_ms_max": 7.858,
+          "wall_ms_samples": [
+            7.555,
+            7.556,
+            7.858,
+            7.674,
+            7.62
+          ],
+          "peak_rss_mib_median": 23.9,
+          "peak_rss_mib_min": 23.9,
+          "peak_rss_mib_max": 24.46,
+          "peak_rss_kib_samples": [
+            25048,
+            24476,
+            24476,
+            24732,
+            24476
+          ]
+        }
+      }
+    },
+    {
+      "id": "agy",
+      "label": "Antigravity CLI (agy)",
+      "is_mako": false,
+      "path": "/home/pin/.local/bin/agy",
+      "resolved_path": "/home/pin/.local/bin/agy",
+      "version": "1.5.30",
+      "size_bytes": 344859624,
+      "size_mb": 344.86,
+      "size_mib": 328.88,
+      "ldd": {
+        "linking": "dynamic",
+        "all_libs": [
+          "linux-vdso.so.1",
+          "libresolv.so.2",
+          "libpthread.so.0",
+          "libm.so.6",
+          "libdl.so.2",
+          "librt.so.1",
+          "libc.so.6",
+          "ld-linux-x86-64.so.2"
+        ],
+        "external_libs": [
+          "libresolv.so.2",
+          "libpthread.so.0",
+          "libdl.so.2",
+          "librt.so.1"
+        ],
+        "external_count": 4,
+        "note": ""
+      },
+      "runtime_footprint": null,
+      "measurements": {
+        "help": {
+          "command": "agy --help",
+          "runs": 5,
+          "wall_ms_median": 114.059,
+          "wall_ms_min": 113.836,
+          "wall_ms_max": 164.272,
+          "wall_ms_samples": [
+            114.059,
+            114.131,
+            113.894,
+            113.836,
+            164.272
+          ],
+          "peak_rss_mib_median": 184.86,
+          "peak_rss_mib_min": 183.85,
+          "peak_rss_mib_max": 185.0,
+          "peak_rss_kib_samples": [
+            189296,
+            189444,
+            188260,
+            189320,
+            188524
+          ]
+        },
+        "version": {
+          "command": "agy --version",
+          "runs": 5,
+          "wall_ms_median": 164.04,
+          "wall_ms_min": 114.098,
+          "wall_ms_max": 164.345,
+          "wall_ms_samples": [
+            164.04,
+            164.345,
+            164.106,
+            114.171,
+            114.098
+          ],
+          "peak_rss_mib_median": 183.88,
+          "peak_rss_mib_min": 183.34,
+          "peak_rss_mib_max": 185.38,
+          "peak_rss_kib_samples": [
+            189828,
+            187736,
+            188288,
+            188076,
+            189472
+          ]
+        }
+      }
+    },
+    {
+      "id": "collie",
+      "label": "Collie (collie)",
+      "is_mako": false,
+      "path": "/home/pin/.local/bin/collie",
+      "resolved_path": "/home/pin/.local/share/collie/versions/1.30.2/bin/collie",
+      "version": "1.30.2+0fb1b4b4f9",
+      "size_bytes": 119470256,
+      "size_mb": 119.47,
+      "size_mib": 113.94,
+      "ldd": {
+        "linking": "dynamic",
+        "all_libs": [
+          "linux-vdso.so.1",
+          "libc.so.6",
+          "ld-linux-x86-64.so.2",
+          "libpthread.so.0",
+          "libdl.so.2",
+          "libm.so.6"
+        ],
+        "external_libs": [
+          "libpthread.so.0",
+          "libdl.so.2"
+        ],
+        "external_count": 2,
+        "note": ""
+      },
+      "runtime_footprint": null,
+      "measurements": {
+        "help": {
+          "command": "collie --help",
+          "runs": 5,
+          "wall_ms_median": 264.254,
+          "wall_ms_min": 214.155,
+          "wall_ms_max": 268.122,
+          "wall_ms_samples": [
+            214.23,
+            268.122,
+            264.254,
+            214.155,
+            264.747
+          ],
+          "peak_rss_mib_median": 62.71,
+          "peak_rss_mib_min": 62.57,
+          "peak_rss_mib_max": 62.77,
+          "peak_rss_kib_samples": [
+            64220,
+            64140,
+            64216,
+            64076,
+            64276
+          ]
+        },
+        "version": {
+          "command": "collie --version",
+          "runs": 5,
+          "wall_ms_median": 214.463,
+          "wall_ms_min": 214.109,
+          "wall_ms_max": 264.312,
+          "wall_ms_samples": [
+            264.312,
+            214.463,
+            214.529,
+            214.144,
+            214.109
+          ],
+          "peak_rss_mib_median": 63.27,
+          "peak_rss_mib_min": 62.79,
+          "peak_rss_mib_max": 64.67,
+          "peak_rss_kib_samples": [
+            64852,
+            64292,
+            64484,
+            66220,
+            64784
+          ]
+        }
+      }
+    },
+    {
+      "id": "herdr",
+      "label": "Herdr (herdr)",
+      "is_mako": false,
+      "path": "/home/pin/.local/bin/herdr",
+      "resolved_path": "/home/pin/.local/bin/herdr",
+      "version": "herdr 0.9.5",
+      "size_bytes": 30285672,
+      "size_mb": 30.29,
+      "size_mib": 28.88,
+      "ldd": {
+        "linking": "static-pie",
+        "all_libs": [],
+        "external_libs": [],
+        "external_count": 0,
+        "note": "statically linked"
+      },
+      "runtime_footprint": null,
+      "measurements": {
+        "help": {
+          "command": "herdr --help",
+          "runs": 5,
+          "wall_ms_median": 1.291,
+          "wall_ms_min": 1.283,
+          "wall_ms_max": 1.323,
+          "wall_ms_samples": [
+            1.308,
+            1.283,
+            1.285,
+            1.291,
+            1.323
+          ],
+          "peak_rss_mib_median": 3.56,
+          "peak_rss_mib_min": 3.56,
+          "peak_rss_mib_max": 3.56,
+          "peak_rss_kib_samples": [
+            3648,
+            3648,
+            3648,
+            3648,
+            3648
+          ]
+        },
+        "version": {
+          "command": "herdr --version",
+          "runs": 5,
+          "wall_ms_median": 1.266,
+          "wall_ms_min": 1.244,
+          "wall_ms_max": 1.281,
+          "wall_ms_samples": [
+            1.281,
+            1.272,
+            1.257,
+            1.266,
+            1.244
+          ],
+          "peak_rss_mib_median": 3.09,
+          "peak_rss_mib_min": 3.09,
+          "peak_rss_mib_max": 3.09,
+          "peak_rss_kib_samples": [
+            3168,
+            3168,
+            3168,
+            3168,
+            3168
+          ]
+        }
+      }
+    },
+    {
+      "id": "pi",
+      "label": "Pi Coding Agent (pi)",
+      "is_mako": false,
+      "path": "/home/pin/.nvm/versions/node/v22.23.1/bin/pi",
+      "resolved_path": "/home/pin/.nvm/versions/node/v22.23.1/lib/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js",
+      "version": "0.87.0",
+      "size_bytes": 160,
+      "size_mb": 0.0,
+      "size_mib": 0.0,
+      "ldd": {
+        "linking": "script",
+        "all_libs": [],
+        "external_libs": [],
+        "external_count": 0,
+        "note": "not a dynamic executable (script entrypoint)"
+      },
+      "runtime_footprint": {
+        "interpreter": "/home/pin/.nvm/versions/node/v22.23.1/bin/node",
+        "interpreter_size_bytes": 124835376,
+        "interpreter_size_mb": 124.84,
+        "bundle_dir": "/home/pin/.nvm/versions/node/v22.23.1/lib/node_modules/@earendil-works/pi-coding-agent/dist",
+        "bundle_size_bytes": 18726305,
+        "bundle_size_mb": 18.73,
+        "combined_size_mb": 143.56,
+        "interpreter_ldd_external_count": 2,
+        "interpreter_ldd_external_libs": [
+          "libdl.so.2",
+          "libpthread.so.0"
+        ]
+      },
+      "measurements": {
+        "help": {
+          "command": "pi --help",
+          "runs": 5,
+          "wall_ms_median": 765.725,
+          "wall_ms_min": 665.102,
+          "wall_ms_max": 866.45,
+          "wall_ms_samples": [
+            665.102,
+            766.021,
+            765.358,
+            765.725,
+            866.45
+          ],
+          "peak_rss_mib_median": 154.72,
+          "peak_rss_mib_min": 153.78,
+          "peak_rss_mib_max": 155.07,
+          "peak_rss_kib_samples": [
+            158512,
+            158432,
+            158792,
+            157472,
+            158436
+          ]
+        },
+        "version": {
+          "command": "pi --version",
+          "runs": 5,
+          "wall_ms_median": 214.325,
+          "wall_ms_min": 214.229,
+          "wall_ms_max": 216.95,
+          "wall_ms_samples": [
+            214.325,
+            216.95,
+            214.229,
+            214.258,
+            215.193
+          ],
+          "peak_rss_mib_median": 99.26,
+          "peak_rss_mib_min": 98.24,
+          "peak_rss_mib_max": 100.52,
+          "peak_rss_kib_samples": [
+            102936,
+            100600,
+            101556,
+            102056,
+            101640
+          ]
+        }
+      }
+    }
+  ],
+  "skipped": [],
+  "tui_frame_benchmark": {
+    "binary": "/home/pin/projects/mako-wt-w5-bench-bundle/tests/bench_tui_frame",
+    "grid": "240x70",
+    "total_cells": 16800,
+    "frames": 1000,
+    "warmup_frames": 50,
+    "sla_incremental_p95_us": 500.0,
+    "passed": true,
+    "cell_layout": {
+      "sizeof_bytes": 24,
+      "alignof_bytes": 4,
+      "trivially_copyable": true,
+      "unique_obj_rep": true
+    },
+    "metrics": {
+      "full_redraw": {
+        "avg_us": 94.2,
+        "p50_us": 81.3,
+        "p95_us": 173.7,
+        "p99_us": 181.9,
+        "avg_bytes": 23627
+      },
+      "incremental_5pct": {
+        "avg_us": 28.9,
+        "p50_us": 27.0,
+        "p95_us": 40.5,
+        "p99_us": 42.9,
+        "avg_bytes": 2996
+      },
+      "incremental_1pct": {
+        "avg_us": 17.3,
+        "p50_us": 16.7,
+        "p95_us": 20.9,
+        "p99_us": 21.9,
+        "avg_bytes": 237
+      },
+      "zero_diff_memcmp": {
+        "avg_us": 6.9,
+        "p50_us": 6.8,
+        "p95_us": 7.7,
+        "p99_us": 9.8,
+        "avg_bytes": 0
+      }
+    }
+  }
+}

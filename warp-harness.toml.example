@@ -1,0 +1,105 @@
+# Example warp-harness.toml (Frente B — SPEC-02 v2.2)
+# Multi-Project Spaces + Multi-Account Subscription Isolation + Transparent CLI/API Backends
+# Cross-Platform: Linux, WSL2, macOS, Windows
+
+[model]
+provider = "warpgrid"                      # warpgrid | openai | google-aistudio | claude-cli | agy-cli | codex-cli | mock
+endpoint = "http://127.0.0.1:8080"
+name = "DeepSeek-R1-Distill-Llama-8B-Q4_K_M"
+ctx_hard_limit = 65536
+ctx_effective_limit = 32768                # SLM quality sweet spot (auto-handoff @ 75%)
+smol_model = ""                            # Optional smaller model for N2 silent handoff
+temperature = 0.2
+max_output_tokens = 2048
+
+[cache_guardian]
+block_alignment = 64                       # Aligned to WarpGrid RadixPrefixCache 64-token blocks
+strict_freeze = true                       # Block frozen-prefix mutations automatically
+
+[compaction]
+prune_threshold_tokens = 1500              # N0: externalize large old tool outputs
+prune_keep_recent_turns = 2
+auto_handoff_effective_pct = 75            # N2: trigger silent auto-handoff at 75% effective ctx
+
+[safety]
+mode = "ask-writes"                        # read-only | ask-writes | auto-worktree
+git_worktree_isolation = false
+
+[ui]
+theme = "dark+"                            # dark+ | monokai | solarized | high-contrast
+
+[layout]
+cockpit_dock = "left-bottom"               # left-bottom (default) | right | bottom | hidden
+pane_split = "single"                      # single | vertical
+show_left_sidebar = true
+show_explorer_tab = true
+show_terminal = true
+left_width = 30                            # 18..60 cols
+right_width = 28                           # 20..60 cols (used when cockpit_dock = "right")
+bottom_height = 8                          # 4..24 rows
+cockpit_height = 11                        # 7..22 rows (used in left-bottom & bottom docks)
+
+[collie]
+enabled = false                            # true to serve Collie durable-wire v1 on startup
+socket_path = "~/.local/state/warp-harness/collie.sock"
+# http_bind = "127.0.0.1:7777"             # Optional loopback HTTP transport
+# bearer_token = "change-me"               # Mandatory when http_bind is set
+
+# ---------------------------------------------------------------------------
+# Multi-Account Subscription Profiles (isolated credentials per project!)
+# ---------------------------------------------------------------------------
+[profiles]
+default = "warpgrid-local"
+
+[profiles.warpgrid-local]
+label = "WarpGrid Local"
+kind = "warpgrid"
+endpoint = "http://127.0.0.1:8080"
+model = "DeepSeek-R1-Distill-Llama-8B-Q4_K_M"
+
+[profiles.google-aistudio]
+label = "Google AI Studio"
+kind = "google-aistudio"
+model = "gemini-2.5-pro"
+api_key_env = "GEMINI_API_KEY"             # Never stores raw secrets on disk!
+
+[profiles.google-pessoal]
+label = "Google Personal (AGY)"
+kind = "agy-cli"                           # Transparently encapsulates `agy` inside warp-harness pane
+model = "gemini-4-neon"
+config_dir = "~/.config/warp-harness/profiles/google-pessoal"
+
+[profiles.gpt-pessoal]
+label = "GPT Personal (Codex)"
+kind = "codex-cli"                         # Transparently encapsulates `codex` with isolated CODEX_HOME
+model = "gpt-5.4"
+config_dir = "~/.codex-pessoal"
+
+[profiles.claude-trabalho]
+label = "Claude Work"
+kind = "claude-cli"                        # Transparently encapsulates `claude` with isolated CLAUDE_CONFIG_DIR
+model = "claude-opus-4-6"
+config_dir = "~/.claude-trabalho"
+
+# ---------------------------------------------------------------------------
+# Multi-Project Spaces -> Subscription Profile Bindings
+# ---------------------------------------------------------------------------
+[spaces.projeto-aistudio]
+path = "~/projects/projeto-1"
+profile = "google-aistudio"
+expanded = true
+
+[spaces.projeto-google-pessoal]
+path = "~/projects/projeto-2"
+profile = "google-pessoal"
+expanded = true
+
+[spaces.projeto-gpt-pessoal]
+path = "~/projects/projeto-3"
+profile = "gpt-pessoal"
+expanded = false
+
+[spaces.projeto-trabalho]
+path = "~/projects/projeto-4"
+profile = "claude-trabalho"
+expanded = false

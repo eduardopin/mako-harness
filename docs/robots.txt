@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://eduardopin.github.io/mako-harness/sitemap.xml

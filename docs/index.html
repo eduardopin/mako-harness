@@ -1,0 +1,1117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MAKO Harness — Native C++20 Local AI Coding Agent Built for WarpGrid</title>
+  <meta name="description" content="MAKO Harness is a native C++20 agentic IDE and coding harness engineered for Local AI and WarpGrid. Sustain 98.9% RadixPrefixCache hits, 256K context on 6 GiB GPUs, Landlock + Seccomp sandboxing, and zero Node.js overhead.">
+  <meta name="keywords" content="Local AI, WarpGrid, MAKO Harness, Local LLM, Coding Agent, C++20 Agent Harness, Offline AI IDE, RadixPrefixCache, 256K Context Local AI, Terminal IDE, MCP, ACP, Private AI Coding">
+  <meta name="author" content="Eduardo Pin">
+  <meta name="robots" content="index, follow">
+  <link rel="canonical" href="https://eduardopin.github.io/mako-harness/">
+
+  <!-- Open Graph / Social -->
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="MAKO Harness">
+  <meta property="og:title" content="MAKO Harness — The Native C++20 Local AI Coding Harness Built for WarpGrid">
+  <meta property="og:description" content="Zero Node.js. 98.9% RadixPrefixCache hit rate across 100+ tool rounds. Live inline-bar Cockpit, LoopGuard, and Landlock + Seccomp-BPF sandboxing. Built to make WarpGrid the best Local AI coding stack.">
+  <meta property="og:url" content="https://eduardopin.github.io/mako-harness/">
+  <meta property="og:image" content="https://eduardopin.github.io/mako-harness/og-card.svg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="MAKO Harness — Native C++20 Local AI Coding Agent for WarpGrid">
+  <meta name="twitter:description" content="98.9% prefix cache hits, 256K local context on 6 GiB VRAM with WarpGrid, Landlock + Seccomp sandboxing, single C++20 binary.">
+  <meta name="twitter:image" content="https://eduardopin.github.io/mako-harness/og-card.svg">
+
+  <!-- Structured Data (JSON-LD) for Local AI SEO -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "MAKO Harness",
+    "applicationCategory": "DeveloperApplication",
+    "operatingSystem": "Linux, macOS, Windows",
+    "softwareVersion": "4.4",
+    "url": "https://eduardopin.github.io/mako-harness/",
+    "codeRepository": "https://github.com/eduardopin/mako-harness",
+    "license": "https://www.elastic.co/licensing/elastic-license",
+    "programmingLanguage": "C++20",
+    "keywords": "Local AI, WarpGrid, Local LLM Coding Agent, Offline AI, C++20 Agentic IDE, RadixPrefixCache, MCP, ACP",
+    "description": "Native C++20 agentic coding harness and 24-bit terminal IDE built to preserve RadixPrefixCache and unlock 256K Local AI inference with WarpGrid.",
+    "author": {
+      "@type": "Person",
+      "name": "Eduardo Pin",
+      "url": "https://github.com/eduardopin"
+    },
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    }
+  }
+  </script>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+
+  <style>
+    /* Layer 1: Primitive palette (oceanic instrument / 24-bit terminal) */
+    :root {
+      --raw-abyss: #050a0e;
+      --raw-hull: #0b141c;
+      --raw-hull-raised: #101d28;
+      --raw-hull-track: #132534;
+      --raw-border: #1a2c3b;
+      --raw-border-strong: #284359;
+      --raw-ivory: #e8f1f5;
+      --raw-steel: #92a9bc;
+      --raw-steel-dim: #6c8599;
+      --raw-cyan: #22d3ee;
+      --raw-cyan-deep: #083344;
+      --raw-emerald: #10b981;
+      --raw-amber: #f59e0b;
+      --raw-crimson: #ef4444;
+
+      /* Layer 2: Semantic tokens */
+      --color-bg: var(--raw-abyss);
+      --color-surface: var(--raw-hull);
+      --color-surface-raised: var(--raw-hull-raised);
+      --color-track: var(--raw-hull-track);
+      --color-border: var(--raw-border);
+      --color-border-strong: var(--raw-border-strong);
+      --color-fg: var(--raw-ivory);
+      --color-fg-muted: var(--raw-steel);
+      --color-fg-subtle: var(--raw-steel-dim);
+      --color-accent: var(--raw-cyan);
+      --color-accent-ink: var(--raw-abyss);
+      --color-ok: var(--raw-emerald);
+      --color-warn: var(--raw-amber);
+      --color-danger: var(--raw-crimson);
+
+      /* Typography */
+      --font-display: "Space Grotesk", system-ui, -apple-system, sans-serif;
+      --font-body: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+      /* Motion (Emil Kowalski ease-out) */
+      --ease-out-ui: cubic-bezier(0.23, 1, 0.32, 1);
+      --dur-ui: 220ms;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html {
+      background: var(--color-bg);
+      color: var(--color-fg);
+      font-family: var(--font-body);
+      font-size: 16px;
+      line-height: 1.6;
+      scroll-behavior: smooth;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background-color: var(--color-bg);
+      background-image:
+        linear-gradient(to right, rgba(26, 44, 59, 0.22) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(26, 44, 59, 0.22) 1px, transparent 1px);
+      background-size: 56px 56px;
+      overflow-x: hidden;
+    }
+
+    ::selection {
+      background: var(--color-accent);
+      color: var(--color-accent-ink);
+    }
+
+    ::-webkit-scrollbar { width: 10px; height: 10px; }
+    ::-webkit-scrollbar-track { background: var(--color-bg); }
+    ::-webkit-scrollbar-thumb { background: var(--color-border-strong); border-radius: 5px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--color-accent); }
+
+    :focus-visible {
+      outline: 2px solid var(--color-accent);
+      outline-offset: 2px;
+    }
+
+    a {
+      color: var(--color-accent);
+      text-decoration: none;
+      text-underline-offset: 4px;
+    }
+    a:hover { text-decoration: underline; }
+
+    .container {
+      width: min(1200px, calc(100% - 32px));
+      margin-inline: auto;
+    }
+
+    .mono {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Top navigation */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(5, 10, 14, 0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--color-border);
+    }
+    .topbar-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      min-height: 64px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--color-fg);
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: 1.05rem;
+      letter-spacing: -0.02em;
+    }
+    .brand:hover { text-decoration: none; }
+    .brand-mark {
+      width: 28px;
+      height: 28px;
+      flex-shrink: 0;
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      font-size: 0.92rem;
+    }
+    .nav-links a { color: var(--color-fg-muted); }
+    .nav-links a:hover { color: var(--color-fg); text-decoration: none; }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 44px;
+      padding: 0 18px;
+      border-radius: 8px;
+      font-family: var(--font-body);
+      font-weight: 600;
+      font-size: 0.94rem;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: background-color 140ms ease, border-color 140ms ease, transform 120ms ease;
+    }
+    .btn:active { transform: scale(0.97); }
+    .btn-primary {
+      background: var(--color-accent);
+      color: var(--color-accent-ink);
+    }
+    .btn-primary:hover {
+      background: #4ce1f6;
+      text-decoration: none;
+    }
+    .btn-ghost {
+      background: var(--color-surface);
+      color: var(--color-fg);
+      border-color: var(--color-border-strong);
+    }
+    .btn-ghost:hover {
+      border-color: var(--color-accent);
+      text-decoration: none;
+    }
+
+    /* Hero section — asymmetric 12-col workbench layout */
+    .hero {
+      padding: 56px 0 64px;
+      border-bottom: 1px solid var(--color-border);
+    }
+    .hero-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+      gap: 40px;
+      align-items: start;
+    }
+    .hero-kicker {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--font-mono);
+      font-size: 0.82rem;
+      color: var(--color-ok);
+      margin-bottom: 16px;
+    }
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--color-ok);
+      display: inline-block;
+    }
+    h1 {
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: clamp(2.15rem, 4.1vw, 3.35rem);
+      line-height: 1.08;
+      letter-spacing: -0.03em;
+      margin: 0 0 20px;
+      color: var(--color-fg);
+    }
+    .hero-lead {
+      font-size: 1.08rem;
+      color: var(--color-fg-muted);
+      max-width: 58ch;
+      margin: 0 0 28px;
+    }
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+    .install-box {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--color-surface);
+      border: 1px solid var(--color-border-strong);
+      border-radius: 8px;
+      padding: 10px 12px 10px 16px;
+      max-width: 540px;
+    }
+    .install-box code {
+      font-family: var(--font-mono);
+      font-size: 0.84rem;
+      color: var(--color-fg);
+      overflow-x: auto;
+      white-space: nowrap;
+    }
+    .copy-btn {
+      flex-shrink: 0;
+      min-height: 36px;
+      padding: 0 12px;
+      border-radius: 6px;
+      background: var(--color-surface-raised);
+      color: var(--color-fg);
+      border: 1px solid var(--color-border-strong);
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      cursor: pointer;
+    }
+    .copy-btn:hover { border-color: var(--color-accent); color: var(--color-accent); }
+
+    .hero-facts {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+      margin-top: 28px;
+      padding-top: 24px;
+      border-top: 1px solid var(--color-border);
+      max-width: 540px;
+    }
+    .fact-val {
+      font-family: var(--font-mono);
+      font-size: 1.35rem;
+      font-weight: 700;
+      color: var(--color-fg);
+      display: block;
+    }
+    .fact-lbl {
+      font-size: 0.82rem;
+      color: var(--color-fg-muted);
+    }
+
+    /* Signature interactive component: Live MAKO 24-bit TUI Cockpit Simulator */
+    .tui-shell {
+      background: #060b10;
+      border: 1px solid var(--color-border-strong);
+      border-radius: 10px;
+      overflow: hidden;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+    }
+    .tui-chrome {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 14px;
+      background: var(--color-surface);
+      border-bottom: 1px solid var(--color-border);
+    }
+    .tui-title {
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      color: var(--color-fg-muted);
+    }
+    .mode-switch {
+      display: inline-flex;
+      background: var(--color-bg);
+      border: 1px solid var(--color-border-strong);
+      border-radius: 6px;
+      padding: 2px;
+      gap: 2px;
+    }
+    .mode-btn {
+      min-height: 32px;
+      padding: 0 11px;
+      border: none;
+      border-radius: 4px;
+      background: transparent;
+      color: var(--color-fg-muted);
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color 150ms ease, color 150ms ease;
+    }
+    .mode-btn[aria-pressed="true"] {
+      background: var(--color-accent);
+      color: var(--color-accent-ink);
+    }
+
+    .tui-body {
+      display: grid;
+      grid-template-columns: 235px minmax(0, 1fr);
+      min-height: 356px;
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+    }
+    .tui-sidebar {
+      border-right: 1px solid var(--color-border);
+      padding: 12px;
+      background: #081018;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .tui-sec-head {
+      color: var(--color-accent);
+      font-weight: 700;
+      border-bottom: 1px solid var(--color-border);
+      padding-bottom: 4px;
+      margin-bottom: 8px;
+    }
+    .bar-row {
+      display: grid;
+      grid-template-columns: 32px minmax(0, 1fr);
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 6px;
+    }
+    .bar-tag { color: var(--color-fg); font-weight: 700; }
+    .inline-bar {
+      position: relative;
+      height: 22px;
+      background: var(--color-track);
+      border-radius: 3px;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .inline-bar-fill {
+      position: absolute;
+      inset: 0 auto 0 0;
+      width: 29%;
+      background: var(--color-ok);
+      transition: width var(--dur-ui) var(--ease-out-ui), background-color var(--dur-ui) ease;
+    }
+    .inline-bar-text {
+      position: relative;
+      z-index: 1;
+      font-weight: 700;
+      font-size: 0.72rem;
+      color: var(--color-fg);
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+      white-space: nowrap;
+    }
+    .cockpit-kv {
+      display: flex;
+      justify-content: space-between;
+      gap: 6px;
+      color: var(--color-fg-muted);
+      margin-top: 4px;
+    }
+    .cockpit-kv strong { color: var(--color-fg); }
+    .cockpit-kv .ok { color: var(--color-ok); }
+    .cockpit-kv .warn { color: var(--color-warn); }
+    .cockpit-kv .bad { color: var(--color-danger); }
+
+    .tui-chat {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 12px;
+      background: #060b10;
+    }
+    .tui-chat-stream {
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      line-height: 1.48;
+    }
+    .msg-user { color: var(--color-fg); font-weight: 600; }
+    .msg-tool {
+      border-left: 2px solid var(--color-accent);
+      padding-left: 8px;
+      color: var(--color-fg-muted);
+    }
+    .msg-tool-head { color: #c084fc; font-weight: 700; display: block; }
+    .msg-ai { color: #cfe6f0; }
+    .msg-live {
+      margin-top: auto;
+      padding: 8px 10px;
+      border-radius: 4px;
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      color: var(--color-ok);
+      font-size: 0.74rem;
+    }
+    .tui-scrollbar {
+      background: #09121a;
+      border-left: 1px solid var(--color-border);
+      padding: 4px 2px;
+      display: flex;
+      flex-direction: column;
+    }
+    .tui-thumb {
+      width: 6px;
+      height: 78px;
+      margin: auto auto 8px auto;
+      border-radius: 3px;
+      background: var(--color-accent);
+    }
+    .tui-footer {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 12px;
+      background: var(--color-cyan-deep);
+      color: var(--color-fg);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+    }
+
+    /* Sections */
+    section.block {
+      padding: 72px 0;
+      border-bottom: 1px solid var(--color-border);
+    }
+    h2 {
+      font-family: var(--font-display);
+      font-size: clamp(1.55rem, 2.7vw, 2.2rem);
+      line-height: 1.16;
+      letter-spacing: -0.025em;
+      margin: 0 0 14px;
+      color: var(--color-fg);
+    }
+    .section-intro {
+      color: var(--color-fg-muted);
+      max-width: 68ch;
+      margin: 0 0 32px;
+      font-size: 1.02rem;
+    }
+
+    /* Proof comparison table */
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--color-border);
+      border-radius: 10px;
+      background: var(--color-surface);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+      font-size: 0.93rem;
+    }
+    th, td {
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--color-border);
+      vertical-align: top;
+    }
+    thead th {
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      color: var(--color-fg-muted);
+      background: var(--color-surface-raised);
+    }
+    tbody tr:last-child td { border-bottom: none; }
+    td.col-mako { color: var(--color-fg); font-weight: 500; }
+    td.col-other { color: var(--color-fg-muted); }
+    .accent-num { color: var(--color-ok); font-family: var(--font-mono); font-weight: 700; }
+
+    /* Two-column technical deep dive */
+    .split-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 32px;
+      align-items: start;
+    }
+    .panel {
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-radius: 10px;
+      padding: 26px;
+    }
+    .panel h3 {
+      font-family: var(--font-display);
+      font-size: 1.18rem;
+      margin: 0 0 10px;
+      color: var(--color-fg);
+    }
+    .panel p {
+      margin: 0 0 14px;
+      color: var(--color-fg-muted);
+    }
+    .panel p:last-child { margin-bottom: 0; }
+    .spec-list {
+      list-style: none;
+      margin: 16px 0 0;
+      padding: 0;
+      display: grid;
+      gap: 10px;
+    }
+    .spec-list li {
+      display: grid;
+      grid-template-columns: 18px minmax(0, 1fr);
+      gap: 10px;
+      align-items: start;
+      color: var(--color-fg-muted);
+      font-size: 0.94rem;
+    }
+    .spec-list li strong { color: var(--color-fg); }
+    .check-ico {
+      width: 16px;
+      height: 16px;
+      margin-top: 4px;
+      color: var(--color-ok);
+    }
+
+    /* Inline SVG diagram box */
+    .diagram-frame {
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-radius: 10px;
+      padding: 20px;
+      overflow-x: auto;
+    }
+    .diagram-caption {
+      font-size: 0.88rem;
+      color: var(--color-fg-muted);
+      margin: 12px 0 0;
+    }
+
+    /* Quickstart code panel */
+    pre.code-block {
+      margin: 0;
+      padding: 20px;
+      background: #060b10;
+      border: 1px solid var(--color-border-strong);
+      border-radius: 8px;
+      overflow-x: auto;
+      font-family: var(--font-mono);
+      font-size: 0.86rem;
+      line-height: 1.65;
+      color: var(--color-fg);
+    }
+    .code-comment { color: var(--color-fg-subtle); }
+
+    /* Topic tag row for discoverability */
+    .topic-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 20px;
+    }
+    .topic-tag {
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      color: var(--color-accent);
+      background: rgba(34, 211, 238, 0.08);
+      border: 1px solid rgba(34, 211, 238, 0.28);
+      padding: 4px 10px;
+      border-radius: 6px;
+    }
+
+    footer {
+      padding: 36px 0 48px;
+      color: var(--color-fg-muted);
+      font-size: 0.88rem;
+    }
+    .footer-inner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 20px;
+    }
+
+    @media (max-width: 960px) {
+      .hero-grid, .split-2 { grid-template-columns: 1fr; }
+      .nav-links { display: none; }
+    }
+    @media (max-width: 600px) {
+      .tui-body { grid-template-columns: 1fr; }
+      .tui-sidebar { border-right: none; border-bottom: 1px solid var(--color-border); }
+      .hero-facts { grid-template-columns: 1fr 1fr; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="#top" aria-label="MAKO Harness home">
+        <svg class="brand-mark" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+          <rect x="1" y="1" width="26" height="26" rx="6" fill="#0b141c" stroke="#22d3ee" stroke-width="1.5"/>
+          <path d="M6 19L11 8L15 15L19 10L22 19" stroke="#22d3ee" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="19" cy="10" r="2" fill="#10b981"/>
+        </svg>
+        <span>MAKO Harness</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="#warpgrid">WarpGrid + Local AI</a>
+        <a href="#architecture">3-Zone Cache</a>
+        <a href="#security">Security</a>
+        <a href="#quickstart">Quickstart</a>
+        <a href="#license">License</a>
+      </nav>
+      <a class="btn btn-primary" href="https://github.com/eduardopin/mako-harness">View on GitHub</a>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="container hero-grid">
+        <div>
+          <div class="hero-kicker">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span>Native C++20 · Built for Local AI &amp; WarpGrid</span>
+          </div>
+          <h1>The Local AI coding harness that never breaks your KV cache.</h1>
+          <p class="hero-lead">
+            Cloud-first coding agents rewrite prompts between turns, wiping out local KV caches and turning a 2-second turn into a 4-minute stall. MAKO Harness is a single native C++20 terminal IDE engineered specifically to pair with <a href="https://github.com/eduardopin/warpgrid">WarpGrid</a> and make local inference on your own GPU fast, private, and reliable.
+          </p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="https://github.com/eduardopin/mako-harness">Star &amp; Clone Repository</a>
+            <a class="btn btn-ghost" href="#warpgrid">Why MAKO + WarpGrid</a>
+          </div>
+          <div class="install-box">
+            <code id="install-cmd">git clone https://github.com/eduardopin/mako-harness &amp;&amp; cd mako-harness &amp;&amp; make -j2 mako</code>
+            <button class="copy-btn" type="button" id="copy-btn" aria-label="Copy build command">Copy</button>
+          </div>
+          <div class="hero-facts">
+            <div>
+              <span class="fact-val">98.9%</span>
+              <span class="fact-lbl">RadixPrefixCache hit rate (237 turns)</span>
+            </div>
+            <div>
+              <span class="fact-val">256K</span>
+              <span class="fact-lbl">Context on 6 GiB VRAM with WarpGrid</span>
+            </div>
+            <div>
+              <span class="fact-val">0 MB</span>
+              <span class="fact-lbl">Node.js or Python runtime overhead</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Signature interactive element: Live 24-bit MAKO TUI Cockpit Simulator -->
+        <div class="tui-shell" aria-label="Interactive MAKO 24-bit TUI Cockpit comparison">
+          <div class="tui-chrome">
+            <span class="tui-title">mako v4.4 · Qwen4-35B-A3B · RTX 4050 6 GiB</span>
+            <div class="mode-switch" role="group" aria-label="Compare harness mode">
+              <button class="mode-btn" type="button" id="btn-mako" aria-pressed="true">MAKO + WarpGrid</button>
+              <button class="mode-btn" type="button" id="btn-generic" aria-pressed="false">Generic Harness</button>
+            </div>
+          </div>
+          <div class="tui-body">
+            <aside class="tui-sidebar" aria-label="Live Cockpit telemetry">
+              <div>
+                <div class="tui-sec-head">COCKPIT (LIVE)</div>
+                <div class="bar-row">
+                  <span class="bar-tag">CTX</span>
+                  <div class="inline-bar">
+                    <div class="inline-bar-fill" id="bar-ctx" style="width:29%;"></div>
+                    <span class="inline-bar-text" id="txt-ctx">76K/262K 29%</span>
+                  </div>
+                </div>
+                <div class="bar-row">
+                  <span class="bar-tag">EFF</span>
+                  <div class="inline-bar">
+                    <div class="inline-bar-fill" id="bar-eff" style="width:39%;"></div>
+                    <span class="inline-bar-text" id="txt-eff">76K/197K 39%</span>
+                  </div>
+                </div>
+                <div class="bar-row">
+                  <span class="bar-tag">TOT</span>
+                  <div class="inline-bar">
+                    <div class="inline-bar-fill" id="bar-tot" style="width:82%; background:#22d3ee;"></div>
+                    <span class="inline-bar-text" id="txt-tot">12.4M (201K new)</span>
+                  </div>
+                </div>
+                <div class="cockpit-kv"><span>Verdict</span><strong id="val-verdict" class="ok">OK · GREEN</strong></div>
+                <div class="cockpit-kv"><span>Prefix Hit</span><strong id="val-hit" class="ok">98.9% (Mut:0)</strong></div>
+                <div class="cockpit-kv"><span>Warm TTFT</span><strong id="val-ttft" class="ok">1.30s</strong></div>
+                <div class="cockpit-kv"><span>KV VRAM</span><strong id="val-kv" class="ok">0 MiB (Q4+HOST)</strong></div>
+                <div class="cockpit-kv"><span>Host Swap</span><strong id="val-swap" class="ok">0 MiB</strong></div>
+              </div>
+              <div class="cockpit-kv" style="border-top:1px solid var(--color-border); padding-top:8px;">
+                <span>Sandbox</span><strong id="val-sb" class="ok">Landlock+Seccomp</strong>
+              </div>
+            </aside>
+
+            <div class="tui-chat">
+              <div class="tui-chat-stream">
+                <div class="msg-user">&gt; Refactor the collision loop, verify in Playwright, and summarize.</div>
+                <div class="msg-tool" id="sim-tool">
+                  <span class="msg-tool-head">⚙ edit_file · src/engine.js (+14 -6)</span>
+                  <span>CAS verified · checkpoint #12 saved · 0 conflicts</span>
+                </div>
+                <div class="msg-ai" id="sim-ai">
+                  ◆ Updated collision bounds and verified 60 fps in headless Chromium. Prefix cache stayed intact across all 14 tool rounds (1.30s TTFT, 35.4 tok/s).
+                </div>
+                <div class="msg-live" id="sim-live">
+                  ● ESCREVENDO TOOL (196 tok · 0.5 KB) · 35.4 tok/s · 4.1s (turno 18s)
+                </div>
+              </div>
+              <div class="tui-scrollbar" aria-hidden="true">
+                <div class="tui-thumb"></div>
+              </div>
+            </div>
+          </div>
+          <div class="tui-footer">
+            <span id="sim-foot-left">main | Qwen4-35B-A3B · 35.4 tok/s | CTX 29% | Hit 99% | MCP: 28 ok</span>
+            <span>F1:Commands · Shift+Tab:Mode</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="block" id="warpgrid">
+      <div class="container">
+        <h2>Engineered to make WarpGrid the strongest Local AI coding stack</h2>
+        <p class="section-intro">
+          Running a 35B MoE model locally on consumer hardware is only half the battle. If your agent harness edits message history mid-session, runs blind read-only loops, or ignores KV cache pressure, even the fastest inference engine stalls. MAKO Harness speaks <a href="https://github.com/eduardopin/warpgrid">WarpGrid's</a> native telemetry protocol directly.
+        </p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Measured dimension (RTX 4050 6 GiB, Qwen4-35B-A3B)</th>
+                <th>Typical cloud-first harness</th>
+                <th>MAKO Harness + WarpGrid</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Multi-turn KV prefix reuse</strong></td>
+                <td class="col-other">Mutates system/tool suffixes on Turn 2+, invalidating 50K+ cached tokens</td>
+                <td class="col-mako"><span class="accent-num">98.9% hit rate</span> via frozen 64-tok Zone 1 and immutable <code class="mono">Message::wire_suffix</code></td>
+              </tr>
+              <tr>
+                <td><strong>Warm turn latency (TTFT)</strong></td>
+                <td class="col-other">Re-prefills cold prompt (20s to 227s stall)</td>
+                <td class="col-mako"><span class="accent-num">1.30s warm TTFT</span> on WarpGrid RadixPrefixCache (15.6x faster than cold)</td>
+              </tr>
+              <tr>
+                <td><strong>Long-context memory ceiling</strong></td>
+                <td class="col-other">Hardcoded 32K–64K cap or OOM on 6 GiB laptops</td>
+                <td class="col-mako">Auto-syncs WarpGrid <span class="accent-num">262,144 tokens</span> (<code class="mono">Q4_1_G32+HOST</code>, 0 MiB KV VRAM, 0 MiB swap)</td>
+              </tr>
+              <tr>
+                <td><strong>Compulsive tool-loop protection</strong></td>
+                <td class="col-other">Repeats exit-0 shell greps until max rounds and drops output</td>
+                <td class="col-mako">Live <code class="mono">LoopGuard</code> catches exit-0 no-ops and read-only spin templates, forcing a clean summary</td>
+              </tr>
+              <tr>
+                <td><strong>Real-time local observability</strong></td>
+                <td class="col-other">Freezes on generic spinner while server buffers tool JSON</td>
+                <td class="col-mako">Polls <code class="mono">/status</code> for live <code class="mono">tool_json</code> bytes, HiCache blocks, VRAM, and inline <code class="mono">CTX / EFF / TOT</code> bars</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="block" id="architecture">
+      <div class="container">
+        <h2>3-Zone Prefix-Cache Architecture &amp; 3-Tier Compaction</h2>
+        <p class="section-intro">
+          Every byte sent to your local model is aligned to preserve WarpGrid's RadixPrefixCache tree. Oversized tool outputs are offloaded to <code class="mono">.mako/artifacts/</code> at ingestion time before they ever enter history, and compaction triggers only when HiCache or effective context approaches pressure.
+        </p>
+
+        <div class="diagram-frame">
+          <svg viewBox="0 0 1080 230" width="100%" role="img" aria-label="Diagram showing MAKO 3-Zone Prefix Cache architecture feeding WarpGrid RadixPrefixCache and HiCache">
+            <rect x="8" y="16" width="230" height="196" rx="8" fill="#0b141c" stroke="#10b981" stroke-width="1.5"/>
+            <text x="26" y="46" fill="#10b981" font-family="JetBrains Mono, monospace" font-size="13" font-weight="700">ZONE 1 · FROZEN PREFIX</text>
+            <text x="26" y="74" fill="#e8f1f5" font-family="IBM Plex Sans, sans-serif" font-size="14">System prompt + sorted</text>
+            <text x="26" y="96" fill="#e8f1f5" font-family="IBM Plex Sans, sans-serif" font-size="14">deferred tool index</text>
+            <text x="26" y="132" fill="#92a9bc" font-family="JetBrains Mono, monospace" font-size="12">64-token aligned</text>
+            <text x="26" y="152" fill="#92a9bc" font-family="JetBrains Mono, monospace" font-size="12">0 mutations across turns</text>
+            <text x="26" y="186" fill="#10b981" font-family="JetBrains Mono, monospace" font-size="12">Shared with sub-agents</text>
+
+            <path d="M238 114 L274 114" stroke="#22d3ee" stroke-width="2"/>
+            <polygon points="274,109 284,114 274,119" fill="#22d3ee"/>
+
+            <rect x="284" y="16" width="286" height="196" rx="8" fill="#0b141c" stroke="#22d3ee" stroke-width="1.5"/>
+            <text x="302" y="46" fill="#22d3ee" font-family="JetBrains Mono, monospace" font-size="13" font-weight="700">ZONE 2 · APPEND-ONLY HISTORY</text>
+            <text x="302" y="74" fill="#e8f1f5" font-family="IBM Plex Sans, sans-serif" font-size="14">Immutable turns + wire_suffix</text>
+            <text x="302" y="96" fill="#e8f1f5" font-family="IBM Plex Sans, sans-serif" font-size="14">Ingestion-time artifact offload</text>
+            <text x="302" y="132" fill="#92a9bc" font-family="JetBrains Mono, monospace" font-size="12">Turn 1 bytes identical on Turn N</text>
+            <text x="302" y="152" fill="#92a9bc" font-family="JetBrains Mono, monospace" font-size="12">LoopGuard watches every round</text>
+            <text x="302" y="186" fill="#22d3ee" font-family="JetBrains Mono, monospace" font-size="12">N2 Auto-Handoff at HiCache 80%</text>
+
+            <path d="M570 114 L606 114" stroke="#22d3ee" stroke-width="2"/>
+            <polygon points="606,109 616,114 606,119" fill="#22d3ee"/>
+
+            <rect x="616" y="16" width="204" height="196" rx="8" fill="#0b141c" stroke="#284359" stroke-width="1.5"/>
+            <text x="634" y="46" fill="#e8f1f5" font-family="JetBrains Mono, monospace" font-size="13" font-weight="700">ZONE 3 · DYNAMIC TAIL</text>
+            <text x="634" y="74" fill="#92a9bc" font-family="IBM Plex Sans, sans-serif" font-size="14">Current tool output,</text>
+            <text x="634" y="96" fill="#92a9bc" font-family="IBM Plex Sans, sans-serif" font-size="14">recovery nudges, wrap-up</text>
+            <text x="634" y="132" fill="#92a9bc" font-family="JetBrains Mono, monospace" font-size="12">Only suffix prefilled</text>
+            <text x="634" y="152" fill="#92a9bc" font-family="JetBrains Mono, monospace" font-size="12">~64-500 uncached tok</text>
+
+            <path d="M820 114 L856 114" stroke="#10b981" stroke-width="2"/>
+            <polygon points="856,109 866,114 856,119" fill="#10b981"/>
+
+            <rect x="866" y="16" width="206" height="196" rx="8" fill="#081b21" stroke="#10b981" stroke-width="1.5"/>
+            <text x="884" y="46" fill="#10b981" font-family="JetBrains Mono, monospace" font-size="13" font-weight="700">WARPGRID ENGINE</text>
+            <text x="884" y="74" fill="#e8f1f5" font-family="IBM Plex Sans, sans-serif" font-size="14">RadixPrefixCache</text>
+            <text x="884" y="96" fill="#e8f1f5" font-family="IBM Plex Sans, sans-serif" font-size="14">Q4_1_G32+HOST KV</text>
+            <text x="884" y="132" fill="#10b981" font-family="JetBrains Mono, monospace" font-size="12">98.9% Cache Hit</text>
+            <text x="884" y="152" fill="#10b981" font-family="JetBrains Mono, monospace" font-size="12">1.30s Warm TTFT</text>
+            <text x="884" y="186" fill="#92a9bc" font-family="JetBrains Mono, monospace" font-size="12">/status live telemetry</text>
+          </svg>
+          <p class="diagram-caption">Keeping Zone 1 frozen and Zone 2 strictly append-only means WarpGrid only prefills the small new tool output on each turn instead of reprocessing the entire conversation.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="block" id="security">
+      <div class="container split-2">
+        <div class="panel">
+          <h3>Defense-in-Depth Execution Security</h3>
+          <p>Autonomous local coding agents run real shell commands and patch real repositories. MAKO ships confined by default instead of treating sandboxing as an afterthought.</p>
+          <ul class="spec-list">
+            <li>
+              <svg class="check-ico" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 8.5L6.5 12L13 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span><strong>Landlock + Seccomp-BPF confinement:</strong> Linux child processes run restricted to the active workspace tree with dangerous syscalls filtered.</span>
+            </li>
+            <li>
+              <svg class="check-ico" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 8.5L6.5 12L13 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span><strong>CAS disk writes &amp; symlink guard:</strong> Every file patch verifies compare-and-swap state, rejects symlink-escape writes, and records instant rollback checkpoints.</span>
+            </li>
+            <li>
+              <svg class="check-ico" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 8.5L6.5 12L13 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span><strong>L1–L7 Supervisor Funnel:</strong> Deterministic detection for dangerous shell commands, credential redaction in traces, and uncached token budget tracking.</span>
+            </li>
+          </ul>
+        </div>
+
+        <div class="panel">
+          <h3>Local-First, Open Protocols, Multi-Provider</h3>
+          <p>Run 100% offline on WarpGrid today, or connect seamlessly to any OpenAI-compatible, llama.cpp, vLLM, Ollama, Anthropic, or Gemini endpoint when you need frontier escalation.</p>
+          <ul class="spec-list">
+            <li>
+              <svg class="check-ico" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 8.5L6.5 12L13 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span><strong>Native MCP &amp; ACP:</strong> Connect external MCP tool servers or run <code class="mono">mako mcp</code> / <code class="mono">mako acp</code> as a bridge inside Zed, JetBrains, and other editors.</span>
+            </li>
+            <li>
+              <svg class="check-ico" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 8.5L6.5 12L13 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span><strong>Sovereign SQLite FTS5 Memory:</strong> Local 4-layer project and global memory with <code class="mono">0600</code> permissions, zero telemetry, and instant session <code class="mono">--resume</code>.</span>
+            </li>
+            <li>
+              <svg class="check-ico" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 8.5L6.5 12L13 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span><strong>Multi-Space 24-bit Workbench:</strong> Draggable chat scrollbars, embedded <code class="mono">libvterm</code> terminal, side-by-side diff approval, and Collie durable remote wire.</span>
+            </li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="block" id="quickstart">
+      <div class="container split-2">
+        <div>
+          <h2>Up and running with WarpGrid in 60 seconds</h2>
+          <p class="section-intro">
+            Build MAKO with any C++20 compiler (<code class="mono">g++</code> or <code class="mono">clang++</code>), point it at your local WarpGrid server, and inspect live context, cache hits, and diffs directly in your terminal.
+          </p>
+          <div class="topic-row" aria-label="Local AI topics and tags">
+            <span class="topic-tag">local-ai</span>
+            <span class="topic-tag">warpgrid</span>
+            <span class="topic-tag">coding-agent</span>
+            <span class="topic-tag">agent-harness</span>
+            <span class="topic-tag">cpp20</span>
+            <span class="topic-tag">local-llm</span>
+            <span class="topic-tag">prefix-cache</span>
+            <span class="topic-tag">offline-ai</span>
+            <span class="topic-tag">tui</span>
+            <span class="topic-tag">mcp</span>
+          </div>
+        </div>
+        <div>
+          <pre class="code-block"><span class="code-comment"># 1. Build native C++20 binary (zero Node/Python)</span>
+git clone https://github.com/eduardopin/mako-harness.git
+cd mako-harness
+make -j2 mako
+
+<span class="code-comment"># 2. Pair with local WarpGrid (256K Q4 host-pinned KV)</span>
+cp warp-harness.toml.example warp-harness.toml
+./mako --config warp-harness.toml
+
+<span class="code-comment"># 3. Or preview the 24-bit TUI offline without a model</span>
+./mako --demo</pre>
+        </div>
+      </div>
+    </section>
+
+    <section class="block" id="license">
+      <div class="container">
+        <div class="panel">
+          <h2>Source-Available Licensing (Elastic License 2.0)</h2>
+          <p>
+            MAKO Harness is published as <strong>source-available</strong> software under the <a href="https://github.com/eduardopin/mako-harness/blob/main/LICENSE">Elastic License 2.0 (ELv2)</a>, Copyright &copy; 2026 Eduardo Pin.
+          </p>
+          <p>
+            You are free to clone, inspect, modify, build, and run MAKO Harness for personal projects, research, and internal company engineering workflows. You may not fork and sell MAKO Harness, redistribute it as a competing commercial product, offer it as a hosted or managed service to third parties, or remove license notices without a commercial license. Contributions follow our <a href="https://github.com/eduardopin/mako-harness/blob/main/CONTRIBUTING.md">CLA</a> so the maintainer retains the right to evolve licensing cleanly across future releases.
+          </p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <span>MAKO Harness · Native C++20 Local AI Coding Agent · Built for WarpGrid</span>
+      <div class="footer-links">
+        <a href="https://github.com/eduardopin/mako-harness">GitHub Repo</a>
+        <a href="https://github.com/eduardopin/warpgrid">WarpGrid Engine</a>
+        <a href="https://github.com/eduardopin/mako-harness/blob/main/LICENSE">Elastic License 2.0</a>
+        <a href="https://github.com/eduardopin/mako-harness/blob/main/CONTRIBUTING.md">Contributing &amp; CLA</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      const btnMako = document.getElementById("btn-mako");
+      const btnGeneric = document.getElementById("btn-generic");
+      const barCtx = document.getElementById("bar-ctx");
+      const txtCtx = document.getElementById("txt-ctx");
+      const barEff = document.getElementById("bar-eff");
+      const txtEff = document.getElementById("txt-eff");
+      const barTot = document.getElementById("bar-tot");
+      const txtTot = document.getElementById("txt-tot");
+      const valVerdict = document.getElementById("val-verdict");
+      const valHit = document.getElementById("val-hit");
+      const valTtft = document.getElementById("val-ttft");
+      const valKv = document.getElementById("val-kv");
+      const valSwap = document.getElementById("val-swap");
+      const valSb = document.getElementById("val-sb");
+      const simTool = document.getElementById("sim-tool");
+      const simAi = document.getElementById("sim-ai");
+      const simLive = document.getElementById("sim-live");
+      const simFoot = document.getElementById("sim-foot-left");
+
+      function setMode(mode) {
+        const isMako = mode === "mako";
+        btnMako.setAttribute("aria-pressed", String(isMako));
+        btnGeneric.setAttribute("aria-pressed", String(!isMako));
+
+        if (isMako) {
+          barCtx.style.width = "29%";
+          barCtx.style.background = "#10b981";
+          txtCtx.textContent = "76K/262K 29%";
+          barEff.style.width = "39%";
+          barEff.style.background = "#10b981";
+          txtEff.textContent = "76K/197K 39%";
+          barTot.style.width = "82%";
+          barTot.style.background = "#22d3ee";
+          txtTot.textContent = "12.4M (201K new)";
+          valVerdict.textContent = "OK · GREEN";
+          valVerdict.className = "ok";
+          valHit.textContent = "98.9% (Mut:0)";
+          valHit.className = "ok";
+          valTtft.textContent = "1.30s";
+          valTtft.className = "ok";
+          valKv.textContent = "0 MiB (Q4+HOST)";
+          valKv.className = "ok";
+          valSwap.textContent = "0 MiB";
+          valSwap.className = "ok";
+          valSb.textContent = "Landlock+Seccomp";
+          valSb.className = "ok";
+          simTool.innerHTML = '<span class="msg-tool-head">⚙ edit_file · src/engine.js (+14 -6)</span><span>CAS verified · checkpoint #12 saved · 0 conflicts</span>';
+          simAi.textContent = "◆ Updated collision bounds and verified 60 fps in headless Chromium. Prefix cache stayed intact across all 14 tool rounds (1.30s TTFT, 35.4 tok/s).";
+          simLive.textContent = "● ESCREVENDO TOOL (196 tok · 0.5 KB) · 35.4 tok/s · 4.1s (turno 18s)";
+          simLive.style.color = "#10b981";
+          simFoot.textContent = "main | Qwen4-35B-A3B · 35.4 tok/s | CTX 29% | Hit 99% | MCP: 28 ok";
+        } else {
+          barCtx.style.width = "92%";
+          barCtx.style.background = "#ef4444";
+          txtCtx.textContent = "59K/64K 92%";
+          barEff.style.width = "100%";
+          barEff.style.background = "#ef4444";
+          txtEff.textContent = "59K/48K 100%";
+          barTot.style.width = "98%";
+          barTot.style.background = "#f59e0b";
+          txtTot.textContent = "12.4M (8.9M wasted)";
+          valVerdict.textContent = "CACHE BUST · RED";
+          valVerdict.className = "bad";
+          valHit.textContent = "2.6% (Mut:14)";
+          valHit.className = "bad";
+          valTtft.textContent = "227.6s";
+          valTtft.className = "bad";
+          valKv.textContent = "VRAM OOM risk";
+          valKv.className = "bad";
+          valSwap.textContent = "7.4 GiB thrash";
+          valSwap.className = "warn";
+          valSb.textContent = "Unconfined shell";
+          valSb.className = "warn";
+          simTool.innerHTML = '<span class="msg-tool-head">⚙ shell (repeat #47)</span><span>2\\n3\\n2 (no-op read-only spin, no loop guard)</span>';
+          simAi.textContent = "[!] Prefix mutated at token 1,408 on Turn 2. Full 52K re-prefill triggered; hit max tool rounds with no summary.";
+          simLive.textContent = "● Thinking... · 3.2 tok/s · 755.5s (UI frozen during tool_json)";
+          simLive.style.color = "#f59e0b";
+          simFoot.textContent = "generic-cli | Node.js 620 MB RAM | Cache busted | 227s stall";
+        }
+      }
+
+      btnMako.addEventListener("click", function () { setMode("mako"); });
+      btnGeneric.addEventListener("click", function () { setMode("generic"); });
+
+      const copyBtn = document.getElementById("copy-btn");
+      const installCmd = document.getElementById("install-cmd");
+      copyBtn.addEventListener("click", function () {
+        navigator.clipboard.writeText(installCmd.textContent).then(function () {
+          copyBtn.textContent = "Copied";
+          setTimeout(function () { copyBtn.textContent = "Copy"; }, 1800);
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

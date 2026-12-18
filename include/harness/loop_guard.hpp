@@ -1,0 +1,57 @@
+#pragma once
+// Deterministic tool-loop detection shared by AgentEngine (live, per round) and SupervisorFunnel (L2).
+// Pure C++20, no I/O.
+//
+// The shell classifier here is a HEURISTIC for loop detection and telemetry. It is NOT a security
+// boundary: approvals stay with SafetyPolicy and wh::cli::is_readonly_shell_command.
+
+#include "types.hpp"
+
+#include <cstdint>
+#include <map>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace wh {
+
+// True when every stage of `cmd` only inspects state (cat, grep, sed -n, git diff, find... and pipes
+// or chains of them). Any file redirection, command substitution or unknown program returns false.
+bool is_inspection_shell_command(std::string_view cmd);
+
+// Structural shape of a command: quoted strings become <STR> and standalone numbers <NUM>, so
+// `grep -c "a" f.js` and `grep -c "b" f.js` share one template.
+std::string shell_command_template(std::string_view cmd);
+
+class LoopGuard {
+public:
+    static constexpr uint32_t kNoopStrikes          = 2;
+    static constexpr uint32_t kTemplateWarnStrikes  = 6;
+    static constexpr uint32_t kTemplateForceStrikes = 10;
+    static constexpr uint32_t kReadonlyWarnRounds   = 12;
+    static constexpr uint32_t kReadonlyForceRounds  = 16;
+
+    struct RoundVerdict {
+        std::string warning;              // non-empty => append to the round's last tool output
+        bool        force_wrapup = false; // next round must answer without tools
+    };
+
+    // Call once per round, with the batch about to run. A template counts once per round, so one
+    // parallel batch of similar greps is a single strike.
+    RoundVerdict observe_round(const std::vector<ToolCall>& calls);
+
+    // Call with each raw tool result. Returns a note from the 2nd identical (tool, args, output)
+    // with no other state-changing call in between; empty otherwise.
+    std::string observe_result(const ToolCall& call, const std::string& output, int exit_code);
+
+    uint32_t consecutive_same_template() const { return consecutive_same_template_; }
+    uint32_t consecutive_readonly_rounds() const { return consecutive_readonly_rounds_; }
+
+private:
+    std::string                     last_template_;
+    uint32_t                        consecutive_same_template_   = 0;
+    uint32_t                        consecutive_readonly_rounds_ = 0;
+    std::map<std::string, uint32_t> seen_results_; // since the last state-changing call
+};
+
+} // namespace wh
