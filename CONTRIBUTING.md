@@ -1,29 +1,66 @@
 # Contributing to MAKO Harness
 
-Thank you for your interest in improving **MAKO Harness**.
+We welcome engineers, systems programmers, TUI enthusiasts, and Local AI researchers who want to build the fastest native C++20 coding agent harness on Earth.
 
-## License and Contributor License Agreement (CLA)
+---
 
-MAKO Harness is distributed under the **Elastic License 2.0 (ELv2)** (see [LICENSE](./LICENSE)). It is **source-available** software: you may use, study, modify, and self-host MAKO freely for personal and internal business workflows, while commercial resale, sublicensing, or offering MAKO as a managed/hosted competing service is prohibited without a separate commercial agreement.
+## Licensing & Mandatory CLA
 
-By submitting a pull request, patch, or other contribution to this repository, you agree to the following Contributor License Agreement:
+MAKO Harness is **source-available** under the **[PolyForm Noncommercial License 1.0.0](./LICENSE)** (free for personal, hobby, academic, and noncommercial use; commercial use requires a license from **CG/lab (Eduardo José Pin)** — see [COMMERCIAL_LICENSE.md](./COMMERCIAL_LICENSE.md)).
 
-1. **Original work:** You represent that your contribution is your original work (or that you hold all rights required to submit it) and does not infringe third-party intellectual property.
-2. **Perpetual license & relicensing grant:** You grant Eduardo Pin (the copyright holder and maintainer of MAKO Harness) a perpetual, worldwide, non-exclusive, royalty-free, irrevocable copyright and patent license to reproduce, prepare derivative works of, publicly display, publicly perform, sublicense, distribute, and **relicense** your contribution under the Elastic License 2.0 or any other open-source, source-available, or commercial license chosen by the maintainer for future versions.
-3. **Attribution:** Your authorship remains recorded in Git commit history.
+**Every Pull Request requires acceptance of our [Contributor License Agreement (CLA.md)](./CLA.md).**
+By submitting a PR, you grant CG/lab (Eduardo José Pin) a perpetual, irrevocable, transferable license to distribute and commercially relicense your contribution while keeping your authorship in Git history. Please check the CLA box in the Pull Request template when opening a PR.
 
-## Development Workflow
+---
 
-1. Fork `eduardopin/mako-harness` and create a focused branch from `main`.
-2. Build and run the relevant unit suites locally:
-   ```bash
-   make -j2 mako tests/test_b4_tui tests/test_p0_disk_tools tests/test_f3a_supervisor_suite2
-   ./tests/test_b4_tui
-   ./tests/test_p0_disk_tools
-   ./tests/test_f3a_supervisor_suite2
-   ```
-3. Keep PRs small, include deterministic tests for behavioral changes, and avoid introducing external Node.js or Python runtime dependencies into the core C++20 binary.
+## High-Impact Areas to Contribute
 
-## Security Reports
+Looking for a great first PR? Here are areas where community contributions shine:
 
-If you discover a security vulnerability (sandbox escape, command injection, credential leak, or symlink traversal), please open a private GitHub Security Advisory instead of a public issue.
+- **Provider Adapters & Model Quirks** (`src/runtime/provider.cpp`, `src/core/model_catalog.cpp`): Native tool-call parsing and reasoning-tag handling for new local models (Qwen, DeepSeek, Llama, Gemma, Mistral).
+- **CG/lab WarpGrid Deep Telemetry** (`src/warpgrid/telemetry_client.cpp`): New HiCache / multi-NVMe / multi-GPU metrics surfaced in the live TUI Cockpit.
+- **24-bit TUI Themes & Ergonomics** (`src/tui/themes.cpp`, `src/tui/widgets_*.cpp`): Additional high-contrast themes, keyboard navigation polish, and terminal emulator compatibility.
+- **MCP / ACP / LSP Ecosystem** (`src/runtime/mcp_runtime.cpp`, `src/runtime/protocols.cpp`, `src/runtime/lsp_client.cpp`): Editor integrations (Zed, Neovim, JetBrains) and MCP server tooling.
+- **Deterministic Tests & Benchmarks** (`tests/`, `bench/`): ReDoS torture tests for TTSR, PrefixCacheGuardian invariants, LoopGuard edge cases, and Windows/macOS portability.
+
+---
+
+## Local Build & Test Workflow
+
+### Prerequisites
+- C++20 compiler (`g++ >= 11` or `clang++ >= 14`)
+- `make` or `cmake`, `libcurl` / OpenSSL headers, `pthreads`
+
+### Build & Run Tests
+
+```bash
+# 1. Fork https://github.com/eduardopin/mako-harness and create a focused branch
+git checkout -b feat/your-improvement
+
+# 2. Build the core binary (zero Node.js / Python dependencies)
+make -j2 mako
+
+# 3. Build and run deterministic C++20 test suites
+make -j2 tests/test_b4_tui tests/test_p0_disk_tools tests/test_f3a_supervisor_suite2
+./tests/test_b4_tui
+./tests/test_p0_disk_tools
+./tests/test_f3a_supervisor_suite2
+
+# 4. Smoke-test the interactive 24-bit TUI without a model
+./mako --demo
+```
+
+---
+
+## Engineering Standards
+
+1. **Zero bloated runtimes:** Keep the core binary pure C++20 — do not introduce Node.js, Python, or Electron runtime dependencies into `mako`.
+2. **Never break Zone 1 / Zone 2 KV prefix stability:** Any change to prompt serialization (`src/core/cache_guardian.cpp`, `src/runtime/agent_loop.cpp`) must preserve 64-token alignment and immutable `wire_suffix` semantics.
+3. **Deterministic, offline-runnable tests:** Unit tests must pass without calling external paid APIs.
+4. **Keep PRs focused:** One logical change per PR, clear before/after benchmarks if touching hot paths (`ttsr_dfa.cpp`, `supervisor_funnel.cpp`, `tokenizer.cpp`).
+
+---
+
+## Security Disclosures
+
+If you find a security vulnerability (Landlock/Seccomp bypass, symlink escape, command injection, credential leak, or `AF_UNIX` peer-cred issue), **do not open a public issue**. Report it privately via GitHub Security Advisories or email `eduardo.pin@gmail.com`.

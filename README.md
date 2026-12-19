@@ -1,41 +1,97 @@
+<div align="center">
+
 # MAKO Harness
 
-**Native C++20 Agentic IDE & Local AI Coding Harness — engineered from the ground up to pair with [WarpGrid](https://github.com/eduardopin/warpgrid).**
+### The Native C++20 Local AI Coding Agent & 24-bit Terminal IDE
+**Engineered from scratch to pair with [CG/lab WarpGrid](https://github.com/cglab-public/warpgrid) — sustaining 98.9% KV Prefix-Cache hits and 256K local context on a 6 GiB GPU.**
 
-[![License: Elastic License 2.0](https://img.shields.io/badge/License-Elastic%202.0%20(Source--Available)-0ea5e9.svg)](./LICENSE)
-[![Language: C++20](https://img.shields.io/badge/C%2B%2B-20%20Native-10b981.svg)](#build-from-source)
-[![Website](https://img.shields.io/badge/Docs%20%26%20Landing-GitHub%20Pages-22d3ee.svg)](https://eduardopin.github.io/mako-harness/)
+[![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-f59e0b.svg)](./LICENSE)
+[![Commercial License](https://img.shields.io/badge/Commercial%20License-CG%2Flab-0ea5e9.svg)](./COMMERCIAL_LICENSE.md)
+[![C++20 Native](https://img.shields.io/badge/C%2B%2B20-105K%20LOC%20%7C%200%20Node.js-10b981.svg)](#build-from-source)
+[![Built for WarpGrid](https://img.shields.io/badge/Recommended%20Engine-CG%2Flab%20WarpGrid-22d3ee.svg)](https://github.com/cglab-public/warpgrid)
+[![Live Product Page](https://img.shields.io/badge/GitHub%20Pages-Live%20Interactive%20Demo-6366f1.svg)](https://eduardopin.github.io/mako-harness/)
 
-> **Live Product Page:** [eduardopin.github.io/mako-harness](https://eduardopin.github.io/mako-harness/)
+[Live Interactive Page](https://eduardopin.github.io/mako-harness/) · [Technical Architecture](./docs/ARCHITECTURE.md) · [Pair with CG/lab WarpGrid](#built-for-cglab-warpgrid) · [Quick Start](#quick-start) · [Commercial Licensing](./COMMERCIAL_LICENSE.md)
 
-Most coding agents assume infinite cloud budgets and mutate conversation prefixes on every turn, silently destroying KV prefix caches on local inference engines. **MAKO Harness** is a single native C++20 binary built for **Local AI** first: zero Node.js or Python runtime overhead, an immutable 3-zone prefix architecture that sustains **98.9% RadixPrefixCache hits** across 100+ tool rounds, live WarpGrid telemetry, and Landlock + Seccomp-BPF sandboxing by default.
+</div>
 
 ---
 
-## Why MAKO + WarpGrid Is the Fastest Local AI Coding Stack
+> **Why your local 35B coding model feels slow usually isn't your GPU — it's your agent harness silently destroying your KV cache on every turn.**
+>
+> Cloud-first harnesses (Node.js / Python / Electron) mutate system prompts, shuffle tool definitions, dump raw 50 KB logs into history, and spin blindly on no-op shell loops. On local GPUs, a single prefix mutation turns a **1.3-second turn** into a **3-minute cold prefill stall**.
+>
+> **MAKO Harness** is a single **~105,000-line native C++20 binary** built for **Local AI** first: zero Node.js or Python runtime overhead, a 64-token-aligned immutable 3-zone `PrefixCacheGuardian`, a `<1.5 ms` 7-layer deterministic supervisor, Landlock + Seccomp-BPF sandboxing, and native telemetry/control integration with **[CG/lab WarpGrid](https://github.com/cglab-public/warpgrid)**.
+>
+> **If you care about fast, private, sovereign Local AI coding — drop a ⭐ Star on this repo and [CG/lab WarpGrid](https://github.com/cglab-public/warpgrid) to help more engineers escape cloud lock-in!**
 
-Pairing **MAKO Harness** with **[WarpGrid](https://github.com/eduardopin/warpgrid)** turns consumer hardware (even a 6 GiB RTX 4050 laptop or a 32–128 GiB workstation) into an autonomous 256K-context coding environment:
+---
 
-| Capability | Typical Cloud-First Harness | MAKO Harness + WarpGrid |
+## Built for [CG/lab WarpGrid](https://github.com/cglab-public/warpgrid) (Recommended Stack)
+
+MAKO speaks OpenAI, Anthropic, Gemini, `llama.cpp`, vLLM, and Ollama out of the box — **but it is specially engineered and recommended to run with [CG/lab WarpGrid](https://github.com/cglab-public/warpgrid)**.
+
+Together, **MAKO + CG/lab WarpGrid** form a tightly co-designed bare-metal C++20 Local AI stack that turns consumer hardware (even a **6 GiB RTX 4050 laptop** or a **32–128 GiB workstation**) into an autonomous **256K-context** engineering environment:
+
+| Measured Capability (`RTX 4050 6 GiB` · `Qwen4-35B-A3B`) | Typical Cloud-First Harness | **MAKO Harness + CG/lab WarpGrid** |
 |---|---|---|
-| **Runtime footprint** | Node.js / Python + Electron (~300–800 MB RAM) | Single native C++20 binary, zero Node/Python runtime |
-| **Multi-turn Prefix Cache** | Mutates early messages / tool lists, busting KV cache | Immutable 3-zone `PrefixCacheGuardian` + `wire_suffix` (**98.9% hit rate** across 237 rounds) |
-| **Warm Turn TTFT (7K–75K ctx)** | Re-prefills 30–230s on cache miss | **1.30s warm TTFT** (`15.6x` speedup on WarpGrid RadixPrefixCache) |
-| **256K Context on 6 GiB GPU** | OOM or aggressive lossy truncation | Auto-syncs WarpGrid `262,144` ctx (`Q4_1_G32+HOST`, **0 MiB KV VRAM**, **0 MiB swap**) |
-| **Loop & Budget Governance** | Blindly burns 100 rounds on no-op shell commands | Live `LoopGuard` (exit-0 no-op + read-only spin template detector + graceful wrap-up) + L1–L7 Supervisor |
-| **Live Telemetry Cockpit** | Static token guesses | Real-time inline bars (`CTX`, `EFF`, `TOT`), WarpGrid HiCache tier, VRAM, live `tool_json` streaming |
-| **Execution Sandbox** | Unconfined host shell | Linux **Landlock + Seccomp-BPF** child confinement + CAS diff verification |
+| **Runtime Footprint** | Node.js / Python / Electron (300–800 MB RAM) | Single native **C++20** binary (~6 MiB idle RSS, zero Node/Python) |
+| **Multi-Turn KV Prefix Reuse** | Mutates early messages/tool schemas, busting KV cache | 64-tok frozen Zone 1 + immutable `wire_suffix` → **98.9% hit rate** (237 rounds, `Mut: 0`) |
+| **Warm Turn TTFT (7K–75K ctx)** | Re-prefills cold prompt (20s–227s stall) | **1.30s warm TTFT** (`15.6x` speedup via WarpGrid `RadixPrefixCache`) |
+| **256K Context on 6 GiB VRAM** | Hardcoded 32K–64K cap or OOM | Auto-syncs WarpGrid **`262,144` ctx** (`Q4_1_G32+HOST`, **0 MiB KV VRAM**, **0 MiB swap**) |
+| **Edit Decode Efficiency** | Forces model to reprint huge verbatim old-code blocks | **Hashline Protocol (`LINE#HH\|`)** saves **40–61% output tokens** with atomic drift rejection |
+| **Runaway Loop Governance** | Burns 100 rounds on exit-0 shell greps | Live `LoopGuard` + **L1–L7 `SupervisorFunnel`** (`<1.5 ms p95`, **0 AI tokens**) |
+| **Live Inference Observability** | Frozen spinner while server buffers tool JSON | Native `/status` + SSE `/v1/telemetry/stream` (`tool_json` bytes, HiCache blocks, VRAM, `CTX/EFF/TOT`) |
+| **Execution Sandbox** | Unconfined host shell | Linux **Landlock + Seccomp-BPF** + Bubblewrap + CAS writes + Shadow Git checkpoints |
+
+### Why MAKO Unlocks WarpGrid's Full Potential
+1. **64-Token Block Alignment (`PrefixCacheGuardian`):** Zone 1 freezes system prompts and a compact sorted Deferred Tool Index on exact 64-token boundaries with per-block SHA-256 verification — matching WarpGrid's `RadixPrefixCache` and `--ssd-cache` tiers 1:1.
+2. **Zero-Backpressure SSE Telemetry (`WarpGridTelemetryClient`):** Consumes WarpGrid's `GET /status` and `GET /v1/telemetry/stream` (`Last-Event-ID` reconnect) through a bounded 64-slot circular drop-buffer — MAKO **never** slows down GPU inference.
+3. **Authenticated Control Plane (`WarpGridControlClient`):** Talks to WarpGrid over `AF_UNIX 0600` (`SO_PEERCRED` same-UID) or `Bearer`-authenticated HTTP (`slot_pin_prefix`, `slot_evict`, `submit_model_reload`, `submit_quant_switch`) and refuses unauthenticated HTTP control calls (CSRF/DNS-rebinding defense).
+4. **HiCache-Aware Auto-Handoff (`WarpGridAdvisor` + L4 Supervisor):** Detects KV saturation (`>90%`), prefix-hit collapses, or NVMe tier thrashing in `<0.2 ms` (0 tokens) and triggers clean N2 handoffs *before* throughput degrades.
 
 ---
 
-## Core Features
+## How MAKO Works Under the Hood
 
-- **24-bit Terminal Workbench (`mako`)**: Multi-space project tree, draggable chat scrollbars (primary + split pane), syntax-highlighted Markdown & diff review (`[a]` accept / `[r]` reject / `[A]` accept all / `[z]` checkpoint restore), embedded `libvterm` terminal, and an inline-labeled live **Cockpit** (`CTX`, `EFF`, `TOT`, `Verdict`, `HiC`, `VRAM`).
-- **Prefix-Cache-First Agent Loop**: Freezes Zone 1 on 64-token boundaries, stores per-turn suffixes immutably (`Message::wire_suffix`) so Turn 2+ never invalidates Turn 1's KV cache, and compresses oversized tool outputs into `.mako/artifacts/` at ingestion time.
-- **Native WarpGrid Integration**: Live `/status` telemetry polling (`slots[0].parse_mode`, `tool_buf_bytes`, `kv_blocks_used`, `decode_tps`, `vram_used_mib`), bidirectional `max_seq_len` sync (up to 256K+), and HiCache-aware auto-handoff before KV saturation.
-- **Active Loop Protection & L1–L7 Supervision**: Detects exact zero-effect repeats (even with `exit_code == 0`), catches rotating read-only shell spin loops (`cat | grep -c`), forces clean tool-free summaries at round caps, and counts only uncached compute tokens against L1 budgets.
-- **Open Protocols & Multi-Provider Ready**: Speaks **MCP** (Model Context Protocol, both client and stdio server), **ACP** (Agent Client Protocol for Zed/JetBrains), SQLite FTS5 Sovereign Memory (`MakoStore`), and connects to **WarpGrid**, `llama.cpp`, vLLM, Ollama, OpenAI, Anthropic, Gemini, and OpenRouter.
-- **Defense-in-Depth Security**: Landlock + Seccomp-BPF child confinement on Linux, symlink-escape rejection, compare-and-swap (CAS) disk writes, and automatic credential redaction in logs and traces.
+Read the full engineering breakdown in **[docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)**.
+
+```text
++-------------------------------------------------------------------------+
+|  24-bit TUI (libvterm + Cockpit) | Headless CLI | MCP | ACP | Collie    |
++-------------------------------------------------------------------------+
+|  AgentEngine (src/runtime/agent_loop.cpp)                               |
+|   ├── PrefixCacheGuardian  Zone 1 Frozen (64t) | Zone 2 Append | Zone 3 |
+|   ├── SupervisorFunnel     L1-L7 deterministic (<1.5 ms p95, 0 tokens)  |
+|   │    ├── LinearRegex     RE2-style Thompson NFA + Lazy DFA (TTSR)     |
+|   │    ├── LoopGuard       Exit-0 no-op + read-only spin template cap   |
+|   │    └── mako-watchdog   L8 isolated AF_UNIX advisory-only SLM worker |
+|   ├── Hashline Editor      LINE#HH| anchors (40-61% fewer decode tok)   |
+|   ├── 3-Tier Compactor     N0 artifact offload -> N1 ledger -> N2 hand  |
+|   ├── Harness² Engine      .mako/harness/ + Zone 3 EXPERIENCE.md        |
+|   └── Storage & Sandbox    SQLite3 WAL DAG+FTS5 | Shadow Git | Landlock |
++-------------------------------------------------------------------------+
+|  ★ CG/lab WarpGrid (Native v1 Telemetry + Control + 256K HiCache)       |
+|    + llama.cpp | vLLM | Ollama | OpenAI | Anthropic | Gemini            |
++-------------------------------------------------------------------------+
+```
+
+### Core Engineering Pillars
+
+- **3-Zone `PrefixCacheGuardian` (`src/core/cache_guardian.cpp`):** Freezes Zone 1 on 64-token boundaries, seals every completed turn's `Message::wire_suffix` in Zone 2, and offloads huge tool logs into `.mako/artifacts/` at ingestion time so warm turns only prefill the tiny Zone 3 tail.
+- **7-Layer Deterministic `SupervisorFunnel` (`src/supervisor/supervisor_funnel.cpp`):** Runs in **`<1.5 ms p95`** using **0 AI tokens**:
+  - **L1:** Hard budgets, malformed tool JSON, dangerous shell patterns (`rm -rf /`, `curl | sh`, force push to `main`).
+  - **L2:** FNV-1a/SHA-256 repeat detection, A-B-A-B edit/revert ping-pong detector, 4-gram Jaccard text loops, and `LoopGuard` read-only template spin caps.
+  - **L3:** Weighted token burn rate, CUSUM progress-drift, and `<think>` runaway detection.
+  - **L4:** Live CG/lab WarpGrid telemetry guard (`loop_stop_events`, cache hit collapse, KV >90%, NVMe thrash).
+  - **L5:** Evidence Validator — catches hallucinated `"all tests pass"` / `"fixed"` claims against real exit codes and git diffs.
+  - **L6:** Context Drift (BM25/Jaccard scope overlap + post-compaction checklist integrity).
+  - **L7 → L8 (`mako-watchdog`):** Escalates ambiguous gray-zone trajectories to an isolated `AF_UNIX 0600` advisory-only CPU SLM worker that unloads after 600s idle and is structurally incapable of approving tools or killing processes.
+- **ReDoS-Proof Linear-Time TTSR (`src/supervisor/ttsr_dfa.cpp`):** Thompson NFA + L1-cache-compact Lazy DFA (`<5 µs` per streaming chunk, guaranteed `O(N × M)` worst-case) for real-time Time-Traveling Stream Rules.
+- **Hashline Edit Protocol (`src/core/hashline.cpp`):** References lines by 2-hex content anchors (`12#a4|...`) with optional SHA-12 mid-range drift checks — slashing local decode tokens by **40–61%**.
+- **Sovereign SQLite3 WAL + Shadow Git (`src/storage/`):** Unified `.mako/mako.db` (DAG conversation branching with recursive CTE/LCA, `O(page)` byte-offset pagination for 100K+ turns, FTS5 BM25 cross-session search) plus an isolated `.mako/checkpoints.git` for instant 3-way restore (`FilesOnly`, `ConversationOnly`, `Both`) that never touches your real `.git/`.
+- **24-bit Terminal Workbench & Detached Daemon (`src/tui/`, `src/daemon/`):** Embedded `libvterm` terminal, multi-space project tree, draggable chat scrollbars, side-by-side diff approval (`[a]`/`[r]`/`[A]`/`[z]`), inline `CTX`/`EFF`/`TOT` Cockpit bars, persistent `mako-daemon` PTY sessions, plus native **MCP**, **ACP** (Zed/JetBrains), **LSP**, and **Collie** remote wire.
+- **Defense-in-Depth Security (`src/runtime/sandbox_otel.cpp`):** Linux **Landlock + Seccomp-BPF** child confinement, opt-in Bubblewrap, CAS disk writes, symlink-escape rejection, automatic credential redaction, and OpenTelemetry/Langfuse JSONL trace export.
 
 ---
 
@@ -49,56 +105,59 @@ cd mako-harness
 make -j2 mako
 ```
 
-### 2. Connect to WarpGrid (Recommended Local AI Setup)
+### 2. Pair with [CG/lab WarpGrid](https://github.com/cglab-public/warpgrid) *(Recommended)*
 
-Start [WarpGrid](https://github.com/eduardopin/warpgrid) locally (default endpoint `http://127.0.0.1:38471`), copy the example config, and launch MAKO:
+Start **CG/lab WarpGrid** locally (e.g. `http://127.0.0.1:38471`), configure MAKO, and launch:
 
 ```bash
 cp warp-harness.toml.example warp-harness.toml
+# Edit warp-harness.toml -> set provider = "warpgrid" and your WarpGrid endpoint
 ./mako --config warp-harness.toml
 ```
 
-### 3. Try the Interactive Demo (No Model Required)
+### 3. Preview the 24-bit TUI Offline (No Model Required)
 
 ```bash
 ./mako --demo
 ```
 
-### 4. Headless CLI, MCP Server, and ACP Bridge
+### 4. Headless CLI, MCP Server, ACP Bridge & Live Telemetry
 
 ```bash
 ./mako --prompt "Audit src/core/loop_guard.cpp for edge cases"   # Single headless turn
 ./mako mcp                                                        # Run as stdio MCP server
-./mako acp                                                        # Run as ACP editor bridge
-./mako status-wg --endpoint http://127.0.0.1:38471                # Inspect live WarpGrid telemetry
+./mako acp                                                        # Run as ACP editor bridge (Zed/JetBrains)
+./mako status-wg --endpoint http://127.0.0.1:38471                # Inspect live CG/lab WarpGrid telemetry
 ```
 
 ---
 
-## Architecture Overview
+## Contributing & Community
 
-```text
-+-------------------------------------------------------------------+
-|  MAKO 24-bit TUI / Headless CLI / MCP / ACP / Collie Remote Wire  |
-+-------------------------------------------------------------------+
-|  AgentEngine (src/runtime/agent_loop.cpp)                         |
-|   ├── PrefixCacheGuardian  (Zone 1 frozen | Zone 2 append-only)   |
-|   ├── LoopGuard            (exit-0 no-op + read-only spin cap)    |
-|   ├── ThreeTierCompactor   (N0 offload -> N1 prune -> N2 handoff) |
-|   ├── SupervisorFunnel     (L1-L7 safety, burn & drift telemetry) |
-|   └── Sandbox + CAS Tools  (Landlock + Seccomp-BPF + checkpoints) |
-+-------------------------------------------------------------------+
-|  Providers: WarpGrid (Native 256K HiCache) | OpenAI | Anthropic   |
-|             llama.cpp / vLLM / Ollama / OpenRouter / Gemini       |
-+-------------------------------------------------------------------+
-```
+Want to help shape the fastest native Local AI coding stack?
+
+- **Star this repo** and **[CG/lab WarpGrid](https://github.com/cglab-public/warpgrid)** to support bare-metal Local AI engineering.
+- Check **[CONTRIBUTING.md](./CONTRIBUTING.md)** for high-impact contribution areas (new local model adapters, WarpGrid telemetry widgets, 24-bit TUI themes, MCP/ACP/LSP bridges, cross-platform Windows/macOS builds, and deterministic tests).
+- All PRs require accepting our **[Contributor License Agreement (CLA.md)](./CLA.md)**.
 
 ---
 
-## License (Source-Available)
+## Licensing (Source-Available Noncommercial + Commercial Dual License)
 
-MAKO Harness is licensed under the **[Elastic License 2.0 (ELv2)](./LICENSE)** — Copyright (c) 2026 Eduardo Pin.
+MAKO Harness is **source-available** software owned by **CG/lab (Eduardo José Pin)** and dual-licensed:
 
-- **You CAN:** download, inspect, build, modify, and run MAKO Harness freely for personal projects, research, and internal business development.
-- **You CANNOT:** fork and sell MAKO Harness, sublicense it as a commercial product, offer it as a hosted/managed competing service, or strip license/copyright notices without a commercial license from the author.
-- Contributions are accepted under the CLA terms in [CONTRIBUTING.md](./CONTRIBUTING.md), allowing the maintainer to keep licensing consistent across future releases.
+1. **Noncommercial Use (Free):** Licensed under the **[PolyForm Noncommercial License 1.0.0](./LICENSE)** (`SPDX: PolyForm-Noncommercial-1.0.0`).
+   - **FREE for:** Personal projects, hobbyists, learning, open-source experimentation, universities, public research labs, charities, and noncommercial organizations.
+   - **NOT PERMITTED without a Commercial License:** Any commercial use — including internal use at for-profit companies/startups, paid consulting or client work, CI/CD pipelines for commercial software, SaaS/managed hosting, OEM bundling, or selling forks/derivatives.
+2. **Commercial & Enterprise Licensing:** All commercial, enterprise, OEM, distribution, and acquisition rights are **exclusively reserved by CG/lab (Eduardo José Pin)**. See **[COMMERCIAL_LICENSE.md](./COMMERCIAL_LICENSE.md)** or email `eduardo.pin@gmail.com` to request a commercial license.
+3. **Contributor License Agreement:** Every contribution is accepted under **[CLA.md](./CLA.md)** so CG/lab maintains clean, unencumbered commercial ownership and relicensing rights.
+
+---
+
+<div align="center">
+
+<sub>`#LocalAI` `#WarpGrid` `#MAKOHarness` `#CodingAgent` `#Cpp20` `#LocalLLM` `#OfflineAI` `#PrefixCache` `#TerminalIDE` `#MCP` `#ACP` `#AgentHarness` `#SovereignAI`</sub>
+
+**Built with bare-metal C++20 by [CG/lab (Eduardo José Pin)](https://github.com/cglab-public/warpgrid)**
+
+</div>

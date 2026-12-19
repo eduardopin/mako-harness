@@ -1,0 +1,12 @@
+MAKO Harness
+Required Notice: Copyright (c) 2026 CG/lab (Eduardo José Pin) (https://github.com/eduardopin/mako-harness)
+
+Dual Licensing Notice:
+This software is available under the PolyForm Noncommercial License 1.0.0
+(see LICENSE) strictly for noncommercial purposes. Any commercial, enterprise,
+consulting, SaaS, OEM, or revenue-generating use requires a separate written
+Commercial License from CG/lab (Eduardo José Pin). See COMMERCIAL_LICENSE.md.
+
+Third-Party Components Bundled Under third_party/:
+- libvterm — MIT License (https://www.leonerd.org.uk/code/libvterm/)
+- SQLite Amalgamation — Public Domain (https://www.sqlite.org/copyright.html)

@@ -3,18 +3,18 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>MAKO Harness — Native C++20 Local AI Coding Agent Built for WarpGrid</title>
-  <meta name="description" content="MAKO Harness is a native C++20 agentic IDE and coding harness engineered for Local AI and WarpGrid. Sustain 98.9% RadixPrefixCache hits, 256K context on 6 GiB GPUs, Landlock + Seccomp sandboxing, and zero Node.js overhead.">
-  <meta name="keywords" content="Local AI, WarpGrid, MAKO Harness, Local LLM, Coding Agent, C++20 Agent Harness, Offline AI IDE, RadixPrefixCache, 256K Context Local AI, Terminal IDE, MCP, ACP, Private AI Coding">
-  <meta name="author" content="Eduardo Pin">
+  <title>MAKO Harness — Native C++20 Local AI Coding Agent Built for CG/lab WarpGrid</title>
+  <meta name="description" content="MAKO Harness is a 105K-LOC native C++20 agentic IDE and coding harness built to pair with CG/lab WarpGrid. Sustain 98.9% RadixPrefixCache hits, 256K context on 6 GiB VRAM, <1.5 ms L1-L7 supervision, and Landlock + Seccomp sandboxing. Free for noncommercial use (PolyForm 1.0.0); commercial licenses by CG/lab.">
+  <meta name="keywords" content="Local AI, WarpGrid, CG/lab WarpGrid, MAKO Harness, Local LLM, Coding Agent, C++20 Agent Harness, Offline AI IDE, RadixPrefixCache, 256K Context Local AI, Terminal IDE, MCP, ACP, Hashline, Sovereign AI, Private AI Coding">
+  <meta name="author" content="CG/lab (Eduardo José Pin)">
   <meta name="robots" content="index, follow">
   <link rel="canonical" href="https://eduardopin.github.io/mako-harness/">
 
   <!-- Open Graph / Social -->
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="MAKO Harness">
-  <meta property="og:title" content="MAKO Harness — The Native C++20 Local AI Coding Harness Built for WarpGrid">
-  <meta property="og:description" content="Zero Node.js. 98.9% RadixPrefixCache hit rate across 100+ tool rounds. Live inline-bar Cockpit, LoopGuard, and Landlock + Seccomp-BPF sandboxing. Built to make WarpGrid the best Local AI coding stack.">
+  <meta property="og:title" content="MAKO Harness — Native C++20 Local AI Coding Agent Built for CG/lab WarpGrid">
+  <meta property="og:description" content="Zero Node.js. 98.9% RadixPrefixCache hits across 237 rounds. 256K context on 6 GiB VRAM with CG/lab WarpGrid. L1-L7 <1.5 ms Supervisor, Hashline edits, Landlock + Seccomp.">
   <meta property="og:url" content="https://eduardopin.github.io/mako-harness/">
   <meta property="og:image" content="https://eduardopin.github.io/mako-harness/og-card.svg">
   <meta property="og:image:width" content="1200">
@@ -22,8 +22,8 @@
 
   <!-- Twitter Card -->
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="MAKO Harness — Native C++20 Local AI Coding Agent for WarpGrid">
-  <meta name="twitter:description" content="98.9% prefix cache hits, 256K local context on 6 GiB VRAM with WarpGrid, Landlock + Seccomp sandboxing, single C++20 binary.">
+  <meta name="twitter:title" content="MAKO Harness — Native C++20 Local AI Coding Agent for CG/lab WarpGrid">
+  <meta name="twitter:description" content="98.9% KV prefix cache hits, 256K local context on 6 GiB VRAM with CG/lab WarpGrid, <1.5 ms L1-L7 supervisor, Landlock + Seccomp, single C++20 binary. #LocalAI #WarpGrid #Cpp20">
   <meta name="twitter:image" content="https://eduardopin.github.io/mako-harness/og-card.svg">
 
   <!-- Structured Data (JSON-LD) for Local AI SEO -->
@@ -37,19 +37,20 @@
     "softwareVersion": "4.4",
     "url": "https://eduardopin.github.io/mako-harness/",
     "codeRepository": "https://github.com/eduardopin/mako-harness",
-    "license": "https://www.elastic.co/licensing/elastic-license",
+    "license": "https://polyformproject.org/licenses/noncommercial/1.0.0",
     "programmingLanguage": "C++20",
-    "keywords": "Local AI, WarpGrid, Local LLM Coding Agent, Offline AI, C++20 Agentic IDE, RadixPrefixCache, MCP, ACP",
-    "description": "Native C++20 agentic coding harness and 24-bit terminal IDE built to preserve RadixPrefixCache and unlock 256K Local AI inference with WarpGrid.",
+    "keywords": "Local AI, CG/lab WarpGrid, Local LLM Coding Agent, Offline AI, C++20 Agentic IDE, RadixPrefixCache, MCP, ACP, Sovereign AI",
+    "description": "105K-LOC native C++20 agentic coding harness and 24-bit terminal IDE built to preserve RadixPrefixCache and unlock 256K Local AI inference with CG/lab WarpGrid.",
     "author": {
-      "@type": "Person",
-      "name": "Eduardo Pin",
-      "url": "https://github.com/eduardopin"
+      "@type": "Organization",
+      "name": "CG/lab (Eduardo José Pin)",
+      "url": "https://github.com/cglab-public/warpgrid"
     },
     "offers": {
       "@type": "Offer",
       "price": "0",
-      "priceCurrency": "USD"
+      "priceCurrency": "USD",
+      "description": "Free for noncommercial use under PolyForm Noncommercial 1.0.0; commercial licenses exclusively from CG/lab."
     }
   }
   </script>
@@ -666,8 +667,67 @@
       gap: 20px;
     }
 
+    /* 3-column engineering cards */
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 20px;
+    }
+    .eng-card {
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-radius: 10px;
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .eng-badge {
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      color: var(--color-accent);
+      letter-spacing: 0.02em;
+    }
+    .eng-card h3 {
+      font-family: var(--font-display);
+      font-size: 1.08rem;
+      margin: 0;
+      color: var(--color-fg);
+    }
+    .eng-card p {
+      margin: 0;
+      font-size: 0.92rem;
+      color: var(--color-fg-muted);
+    }
+    .license-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 24px;
+      margin-top: 20px;
+    }
+    .license-box {
+      background: #060b10;
+      border: 1px solid var(--color-border-strong);
+      border-radius: 8px;
+      padding: 20px;
+    }
+    .license-box.commercial {
+      border-color: rgba(34, 211, 238, 0.45);
+    }
+    .license-box h3 {
+      margin: 0 0 8px;
+      font-size: 1.05rem;
+      font-family: var(--font-display);
+    }
+    .license-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 22px;
+    }
+
     @media (max-width: 960px) {
-      .hero-grid, .split-2 { grid-template-columns: 1fr; }
+      .hero-grid, .split-2, .grid-3, .license-grid { grid-template-columns: 1fr; }
       .nav-links { display: none; }
     }
     @media (max-width: 600px) {
@@ -692,13 +752,14 @@
         <span>MAKO Harness</span>
       </a>
       <nav class="nav-links" aria-label="Primary navigation">
-        <a href="#warpgrid">WarpGrid + Local AI</a>
+        <a href="#warpgrid">CG/lab WarpGrid</a>
         <a href="#architecture">3-Zone Cache</a>
+        <a href="#engine">C++20 Engine</a>
         <a href="#security">Security</a>
         <a href="#quickstart">Quickstart</a>
         <a href="#license">License</a>
       </nav>
-      <a class="btn btn-primary" href="https://github.com/eduardopin/mako-harness">View on GitHub</a>
+      <a class="btn btn-primary" href="https://github.com/eduardopin/mako-harness">★ Star on GitHub</a>
     </div>
   </header>
 
@@ -708,15 +769,15 @@
         <div>
           <div class="hero-kicker">
             <span class="status-dot" aria-hidden="true"></span>
-            <span>Native C++20 · Built for Local AI &amp; WarpGrid</span>
+            <span>105K LOC Native C++20 · Built for CG/lab WarpGrid &amp; Local AI</span>
           </div>
           <h1>The Local AI coding harness that never breaks your KV cache.</h1>
           <p class="hero-lead">
-            Cloud-first coding agents rewrite prompts between turns, wiping out local KV caches and turning a 2-second turn into a 4-minute stall. MAKO Harness is a single native C++20 terminal IDE engineered specifically to pair with <a href="https://github.com/eduardopin/warpgrid">WarpGrid</a> and make local inference on your own GPU fast, private, and reliable.
+            Cloud-first coding agents rewrite prompts between turns, wiping out local KV caches and turning a 2-second turn into a 4-minute stall. MAKO Harness is a single native C++20 terminal IDE engineered specifically to pair with <a href="https://github.com/cglab-public/warpgrid">CG/lab WarpGrid</a> and make local inference on your own GPU fast, private, and unstoppable.
           </p>
           <div class="hero-actions">
-            <a class="btn btn-primary" href="https://github.com/eduardopin/mako-harness">Star &amp; Clone Repository</a>
-            <a class="btn btn-ghost" href="#warpgrid">Why MAKO + WarpGrid</a>
+            <a class="btn btn-primary" href="https://github.com/eduardopin/mako-harness">★ Star MAKO on GitHub</a>
+            <a class="btn btn-ghost" href="https://github.com/cglab-public/warpgrid">Pair with CG/lab WarpGrid</a>
           </div>
           <div class="install-box">
             <code id="install-cmd">git clone https://github.com/eduardopin/mako-harness &amp;&amp; cd mako-harness &amp;&amp; make -j2 mako</code>
@@ -794,7 +855,7 @@
                   ◆ Updated collision bounds and verified 60 fps in headless Chromium. Prefix cache stayed intact across all 14 tool rounds (1.30s TTFT, 35.4 tok/s).
                 </div>
                 <div class="msg-live" id="sim-live">
-                  ● ESCREVENDO TOOL (196 tok · 0.5 KB) · 35.4 tok/s · 4.1s (turno 18s)
+                  ● STREAMING TOOL_JSON (196 tok · 0.5 KB) · 35.4 tok/s · 4.1s (turn 18s)
                 </div>
               </div>
               <div class="tui-scrollbar" aria-hidden="true">
@@ -812,9 +873,9 @@
 
     <section class="block" id="warpgrid">
       <div class="container">
-        <h2>Engineered to make WarpGrid the strongest Local AI coding stack</h2>
+        <h2>Specially engineered to pair with CG/lab WarpGrid</h2>
         <p class="section-intro">
-          Running a 35B MoE model locally on consumer hardware is only half the battle. If your agent harness edits message history mid-session, runs blind read-only loops, or ignores KV cache pressure, even the fastest inference engine stalls. MAKO Harness speaks <a href="https://github.com/eduardopin/warpgrid">WarpGrid's</a> native telemetry protocol directly.
+          Running a 35B MoE model locally on consumer hardware is only half the battle. If your agent harness edits message history mid-session, runs blind read-only loops, or ignores KV cache pressure, even the fastest inference engine stalls. MAKO Harness speaks <a href="https://github.com/cglab-public/warpgrid">CG/lab WarpGrid's</a> native v1 telemetry &amp; authenticated control plane directly.
         </p>
 
         <div class="table-wrap">
@@ -907,7 +968,48 @@
             <text x="884" y="152" fill="#10b981" font-family="JetBrains Mono, monospace" font-size="12">1.30s Warm TTFT</text>
             <text x="884" y="186" fill="#92a9bc" font-family="JetBrains Mono, monospace" font-size="12">/status live telemetry</text>
           </svg>
-          <p class="diagram-caption">Keeping Zone 1 frozen and Zone 2 strictly append-only means WarpGrid only prefills the small new tool output on each turn instead of reprocessing the entire conversation.</p>
+          <p class="diagram-caption">Keeping Zone 1 frozen and Zone 2 strictly append-only means CG/lab WarpGrid only prefills the small new tool output on each turn instead of reprocessing the entire conversation. <a href="https://github.com/eduardopin/mako-harness/blob/main/docs/ARCHITECTURE.md">Read the complete Architecture Deep Dive &rarr;</a></p>
+        </div>
+      </div>
+    </section>
+
+    <section class="block" id="engine">
+      <div class="container">
+        <h2>105,000 Lines of Deterministic C++20 Engineering</h2>
+        <p class="section-intro">
+          Zero Electron. Zero Node.js. Zero LLM-to-police-LLM latency. Every critical control loop in MAKO runs natively in microseconds with hard mathematical and OS-level invariants.
+        </p>
+        <div class="grid-3">
+          <article class="eng-card">
+            <span class="eng-badge">L1–L7 SUPERVISOR · &lt;1.5 ms p95</span>
+            <h3>7-Layer Deterministic Funnel</h3>
+            <p>Catches hard budget caps (L1), A-B-A-B edit/revert ping-pong &amp; read-only spin templates (L2), CUSUM burn drift (L3), WarpGrid KV/NVMe thrash (L4), hallucinated &ldquo;all tests pass&rdquo; claims (L5), and scope drift (L6) using <strong>0 AI tokens</strong>.</p>
+          </article>
+          <article class="eng-card">
+            <span class="eng-badge">TTSR ENGINE · &lt;5 &mu;s / CHUNK</span>
+            <h3>ReDoS-Proof Linear-Time Regex</h3>
+            <p>RE2-style Thompson NFA + L1-cache-compact Lazy DFA (<code class="mono">int16_t</code> SoA transition table) intercepts streaming tokens in guaranteed <code class="mono">O(N &times; M)</code> time—mathematically immune to catastrophic backtracking.</p>
+          </article>
+          <article class="eng-card">
+            <span class="eng-badge">HASHLINE · 40–61% FEWER TOKENS</span>
+            <h3>Hashline CAS Edit Protocol</h3>
+            <p>Annotates lines with 2-hex content hashes (<code class="mono">12#a4|...</code>) plus optional SHA-12 range drift guards so local models edit surgically without wasting slow decode tokens reprinting old code.</p>
+          </article>
+          <article class="eng-card">
+            <span class="eng-badge">L8 WATCHDOG · ISOLATED AF_UNIX</span>
+            <h3>Advisory-Only On-Demand SLM</h3>
+            <p>Separate OS worker (<code class="mono">SO_PEERCRED</code> + <code class="mono">0600</code> socket) unloads after 600s idle so base RSS stays ~6 MiB. Structurally incapable of approving tools or killing processes—anti-prompt-injection by design.</p>
+          </article>
+          <article class="eng-card">
+            <span class="eng-badge">WARPGRID V1 · ZERO BACKPRESSURE</span>
+            <h3>Native Telemetry &amp; Control Plane</h3>
+            <p>Consumes WarpGrid SSE telemetry through a 64-slot drop-buffer (never stalls inference) and sends authenticated <code class="mono">AF_UNIX</code> / Bearer control commands (<code class="mono">slot_pin_prefix</code>, <code class="mono">submit_quant_switch</code>).</p>
+          </article>
+          <article class="eng-card">
+            <span class="eng-badge">STORAGE · SQLITE WAL + SHADOW GIT</span>
+            <h3>DAG Memory &amp; 3-Way Checkpoints</h3>
+            <p>Unified <code class="mono">.mako/mako.db</code> (DAG conversation branching, byte-offset pagination, FTS5 BM25 search) plus isolated <code class="mono">.mako/checkpoints.git</code> restoring files, chat, or both without touching <code class="mono">.git/</code>.</p>
+          </article>
         </div>
       </div>
     </section>
@@ -961,17 +1063,19 @@
           <p class="section-intro">
             Build MAKO with any C++20 compiler (<code class="mono">g++</code> or <code class="mono">clang++</code>), point it at your local WarpGrid server, and inspect live context, cache hits, and diffs directly in your terminal.
           </p>
-          <div class="topic-row" aria-label="Local AI topics and tags">
-            <span class="topic-tag">local-ai</span>
-            <span class="topic-tag">warpgrid</span>
-            <span class="topic-tag">coding-agent</span>
-            <span class="topic-tag">agent-harness</span>
-            <span class="topic-tag">cpp20</span>
-            <span class="topic-tag">local-llm</span>
-            <span class="topic-tag">prefix-cache</span>
-            <span class="topic-tag">offline-ai</span>
-            <span class="topic-tag">tui</span>
-            <span class="topic-tag">mcp</span>
+          <div class="topic-row" aria-label="Local AI hashtags and topics">
+            <span class="topic-tag">#LocalAI</span>
+            <span class="topic-tag">#WarpGrid</span>
+            <span class="topic-tag">#MAKOHarness</span>
+            <span class="topic-tag">#CodingAgent</span>
+            <span class="topic-tag">#Cpp20</span>
+            <span class="topic-tag">#LocalLLM</span>
+            <span class="topic-tag">#PrefixCache</span>
+            <span class="topic-tag">#OfflineAI</span>
+            <span class="topic-tag">#TerminalIDE</span>
+            <span class="topic-tag">#MCP</span>
+            <span class="topic-tag">#ACP</span>
+            <span class="topic-tag">#SovereignAI</span>
           </div>
         </div>
         <div>
@@ -993,13 +1097,26 @@ cp warp-harness.toml.example warp-harness.toml
     <section class="block" id="license">
       <div class="container">
         <div class="panel">
-          <h2>Source-Available Licensing (Elastic License 2.0)</h2>
+          <h2>Dual Licensing — Free for Noncommercial, Commercial Rights Reserved by CG/lab</h2>
           <p>
-            MAKO Harness is published as <strong>source-available</strong> software under the <a href="https://github.com/eduardopin/mako-harness/blob/main/LICENSE">Elastic License 2.0 (ELv2)</a>, Copyright &copy; 2026 Eduardo Pin.
+            MAKO Harness is <strong>source-available</strong> software owned by <strong>CG/lab (Eduardo Jos&eacute; Pin)</strong>. We built it so individual developers, researchers, and the Local AI community can study, hack, and run it freely—while reserving 100% of commercial, enterprise, OEM, and acquisition rights for CG/lab.
           </p>
-          <p>
-            You are free to clone, inspect, modify, build, and run MAKO Harness for personal projects, research, and internal company engineering workflows. You may not fork and sell MAKO Harness, redistribute it as a competing commercial product, offer it as a hosted or managed service to third parties, or remove license notices without a commercial license. Contributions follow our <a href="https://github.com/eduardopin/mako-harness/blob/main/CONTRIBUTING.md">CLA</a> so the maintainer retains the right to evolve licensing cleanly across future releases.
-          </p>
+          <div class="license-grid">
+            <div class="license-box">
+              <h3>PolyForm Noncommercial 1.0.0 (Free)</h3>
+              <p>Inspect, fork, build, modify, and run MAKO freely for <strong>personal projects, hobbyist hacking, learning, universities, public research labs, charities, and noncommercial organizations</strong>. No commercial use is permitted under this license.</p>
+            </div>
+            <div class="license-box commercial">
+              <h3>Commercial &amp; Enterprise License (CG/lab)</h3>
+              <p>Required for <strong>any commercial use</strong>: internal engineering teams at for-profit companies/startups, paid consulting, CI/CD pipelines, SaaS/managed hosting, or OEM bundling. Backed by our mandatory <a href="https://github.com/eduardopin/mako-harness/blob/main/CLA.md">Contributor License Agreement (CLA)</a>.</p>
+            </div>
+          </div>
+          <div class="license-actions">
+            <a class="btn btn-primary" href="https://github.com/eduardopin/mako-harness/blob/main/COMMERCIAL_LICENSE.md">Request Commercial License</a>
+            <a class="btn btn-ghost" href="https://github.com/eduardopin/mako-harness/blob/main/LICENSE">Read PolyForm Noncommercial 1.0.0</a>
+            <a class="btn btn-ghost" href="https://github.com/eduardopin/mako-harness/blob/main/CLA.md">Contributor CLA</a>
+            <a class="btn btn-ghost" href="https://github.com/eduardopin/mako-harness/blob/main/docs/ARCHITECTURE.md">Architecture Docs</a>
+          </div>
         </div>
       </div>
     </section>
@@ -1007,12 +1124,14 @@ cp warp-harness.toml.example warp-harness.toml
 
   <footer>
     <div class="container footer-inner">
-      <span>MAKO Harness · Native C++20 Local AI Coding Agent · Built for WarpGrid</span>
+      <span>MAKO Harness &middot; Copyright &copy; 2026 CG/lab (Eduardo Jos&eacute; Pin) &middot; Built for CG/lab WarpGrid</span>
       <div class="footer-links">
         <a href="https://github.com/eduardopin/mako-harness">GitHub Repo</a>
-        <a href="https://github.com/eduardopin/warpgrid">WarpGrid Engine</a>
-        <a href="https://github.com/eduardopin/mako-harness/blob/main/LICENSE">Elastic License 2.0</a>
-        <a href="https://github.com/eduardopin/mako-harness/blob/main/CONTRIBUTING.md">Contributing &amp; CLA</a>
+        <a href="https://github.com/cglab-public/warpgrid">CG/lab WarpGrid</a>
+        <a href="https://github.com/eduardopin/mako-harness/blob/main/docs/ARCHITECTURE.md">Architecture</a>
+        <a href="https://github.com/eduardopin/mako-harness/blob/main/LICENSE">PolyForm Noncommercial 1.0.0</a>
+        <a href="https://github.com/eduardopin/mako-harness/blob/main/COMMERCIAL_LICENSE.md">Commercial License</a>
+        <a href="https://github.com/eduardopin/mako-harness/blob/main/CLA.md">CLA</a>
       </div>
     </div>
   </footer>
@@ -1067,7 +1186,7 @@ cp warp-harness.toml.example warp-harness.toml
           valSb.className = "ok";
           simTool.innerHTML = '<span class="msg-tool-head">⚙ edit_file · src/engine.js (+14 -6)</span><span>CAS verified · checkpoint #12 saved · 0 conflicts</span>';
           simAi.textContent = "◆ Updated collision bounds and verified 60 fps in headless Chromium. Prefix cache stayed intact across all 14 tool rounds (1.30s TTFT, 35.4 tok/s).";
-          simLive.textContent = "● ESCREVENDO TOOL (196 tok · 0.5 KB) · 35.4 tok/s · 4.1s (turno 18s)";
+          simLive.textContent = "● STREAMING TOOL_JSON (196 tok · 0.5 KB) · 35.4 tok/s · 4.1s (turn 18s)";
           simLive.style.color = "#10b981";
           simFoot.textContent = "main | Qwen4-35B-A3B · 35.4 tok/s | CTX 29% | Hit 99% | MCP: 28 ok";
         } else {

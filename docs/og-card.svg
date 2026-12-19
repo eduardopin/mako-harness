@@ -2,17 +2,17 @@
   <rect width="1200" height="630" fill="#050a0e"/>
   <rect x="44" y="44" width="1112" height="542" rx="12" fill="#0b141c" stroke="#1a2c3b" stroke-width="2"/>
   <rect x="88" y="96" width="16" height="16" rx="3" fill="#22d3ee"/>
-  <text x="118" y="110" fill="#8ca3b5" font-family="monospace" font-size="22" font-weight="700">MAKO HARNESS · NATIVE C++20 · LOCAL AI</text>
-  <text x="88" y="218" fill="#e8f1f5" font-family="sans-serif" font-size="68" font-weight="700">The Local AI Coding</text>
-  <text x="88" y="294" fill="#e8f1f5" font-family="sans-serif" font-size="68" font-weight="700">Harness Built for WarpGrid.</text>
-  <text x="88" y="362" fill="#8ca3b5" font-family="sans-serif" font-size="28">98.9% RadixPrefixCache hits. 256K context on 6 GiB VRAM. Zero Node.js.</text>
-  <rect x="88" y="424" width="320" height="44" rx="6" fill="#0f232e" stroke="#22d3ee" stroke-width="1.5"/>
-  <rect x="88" y="424" width="96" height="44" rx="6" fill="#10b981"/>
-  <text x="248" y="453" text-anchor="middle" fill="#e8f1f5" font-family="monospace" font-size="20" font-weight="700">CTX 76K/262K 29%</text>
-  <rect x="432" y="424" width="320" height="44" rx="6" fill="#0f232e" stroke="#1a2c3b" stroke-width="1.5"/>
-  <rect x="432" y="424" width="248" height="44" rx="6" fill="#22d3ee"/>
-  <text x="592" y="453" text-anchor="middle" fill="#050a0e" font-family="monospace" font-size="20" font-weight="700">TOT 12.4M (201K new)</text>
-  <rect x="776" y="424" width="336" height="44" rx="6" fill="#0f232e" stroke="#1a2c3b" stroke-width="1.5"/>
-  <text x="944" y="453" text-anchor="middle" fill="#10b981" font-family="monospace" font-size="20" font-weight="700">WARM TTFT 1.30s · 0 SWAP</text>
-  <text x="88" y="538" fill="#8ca3b5" font-family="monospace" font-size="20">eduardopin.github.io/mako-harness · Source-Available (Elastic License 2.0)</text>
+  <text x="118" y="110" fill="#8ca3b5" font-family="monospace" font-size="22" font-weight="700">MAKO HARNESS · 105K LOC NATIVE C++20 · #LocalAI #WarpGrid</text>
+  <text x="88" y="212" fill="#e8f1f5" font-family="sans-serif" font-size="64" font-weight="700">The Local AI Coding Harness</text>
+  <text x="88" y="286" fill="#e8f1f5" font-family="sans-serif" font-size="64" font-weight="700">Built for CG/lab WarpGrid.</text>
+  <text x="88" y="354" fill="#8ca3b5" font-family="sans-serif" font-size="26">98.9% RadixPrefixCache hits · 256K ctx on 6 GiB VRAM · &lt;1.5ms L1–L7 Supervisor · 0 Node.js</text>
+  <rect x="88" y="416" width="320" height="44" rx="6" fill="#0f232e" stroke="#22d3ee" stroke-width="1.5"/>
+  <rect x="88" y="416" width="96" height="44" rx="6" fill="#10b981"/>
+  <text x="248" y="445" text-anchor="middle" fill="#e8f1f5" font-family="monospace" font-size="20" font-weight="700">CTX 76K/262K 29%</text>
+  <rect x="432" y="416" width="320" height="44" rx="6" fill="#0f232e" stroke="#1a2c3b" stroke-width="1.5"/>
+  <rect x="432" y="416" width="248" height="44" rx="6" fill="#22d3ee"/>
+  <text x="592" y="445" text-anchor="middle" fill="#050a0e" font-family="monospace" font-size="20" font-weight="700">TOT 12.4M (201K new)</text>
+  <rect x="776" y="416" width="336" height="44" rx="6" fill="#0f232e" stroke="#1a2c3b" stroke-width="1.5"/>
+  <text x="944" y="445" text-anchor="middle" fill="#10b981" font-family="monospace" font-size="20" font-weight="700">WARM TTFT 1.30s · 0 SWAP</text>
+  <text x="88" y="534" fill="#8ca3b5" font-family="monospace" font-size="19">eduardopin.github.io/mako-harness · PolyForm Noncommercial 1.0.0 · Commercial by CG/lab</text>
 </svg>
