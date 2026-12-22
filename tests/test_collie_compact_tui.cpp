@@ -151,8 +151,8 @@ void test_auto_compact_narrow_viewports() {
                   (std::string(tc.tag) + ": 1-line compact header contains MAKO, CTX 62%, MANUAL").c_str());
         }
 
-        CHECK(snap.find("PROJETOS") == std::string::npos,
-              (std::string(tc.tag) + ": left sidebar PROJETOS absent").c_str());
+        CHECK(snap.find("PROJECTS") == std::string::npos,
+              (std::string(tc.tag) + ": left sidebar PROJECTS absent").c_str());
         CHECK(snap.find("COLLIE_CHAT_VISIBLE_OK") != std::string::npos,
               (std::string(tc.tag) + ": chat message visible & readable").c_str());
     }
@@ -188,7 +188,7 @@ void test_desktop_rendering_unchanged() {
 
     std::string d120 = app.render_plain_snapshot(120, 36);
     verify_frame_bounds(d120, 120, 36, "desktop 120x36");
-    CHECK(d120.find("PROJETOS") != std::string::npos, "120x36: PROJETOS sidebar rendered");
+    CHECK(d120.find("PROJECTS") != std::string::npos, "120x36: PROJECTS sidebar rendered");
     CHECK(d120.find("COCKPIT") != std::string::npos, "120x36: COCKPIT rendered");
     CHECK(d120.find("COLLIE_CHAT_VISIBLE_OK") != std::string::npos, "120x36: chat message visible");
 
@@ -236,7 +236,7 @@ void test_forced_compact_at_desktop_and_narrow() {
         CHECK(lines[0].find("MAKO") != std::string::npos, (label + ": header shows MAKO").c_str());
         CHECK(lines[0].find("CTX 62%") != std::string::npos, (label + ": header shows CTX 62%").c_str());
         CHECK(lines[0].find("MANUAL") != std::string::npos, (label + ": header shows MANUAL mode").c_str());
-        CHECK(snap.find("PROJETOS") == std::string::npos, (label + ": PROJETOS hidden").c_str());
+        CHECK(snap.find("PROJECTS") == std::string::npos, (label + ": PROJECTS hidden").c_str());
         CHECK(snap.find("COLLIE_CHAT_VISIBLE_OK") != std::string::npos, (label + ": chat readable").c_str());
     }
 
@@ -276,7 +276,7 @@ void test_dynamic_resize_transitions() {
     WorkbenchLayout L1 = compute_layout(120, 36, app.state());
     CHECK(!L1.effective_compact && !L1.left.empty() && !app.is_compact_active(),
           "resize step 1 (120x36): desktop active with sidebar");
-    CHECK(f1.find("PROJETOS") != std::string::npos, "resize step 1: PROJETOS visible");
+    CHECK(f1.find("PROJECTS") != std::string::npos, "resize step 1: PROJECTS visible");
 
     // Shrink to 79x24 -> auto-compact linear!
     app.handle_event(InputEvent{Key::Resize, "", 0, 0, 0, 79, 24});
@@ -285,7 +285,7 @@ void test_dynamic_resize_transitions() {
     CHECK(L_mid.effective_compact && L_mid.linear_compact && L_mid.left.empty() && app.is_compact_active(),
           "resize step 2 (79x24): auto-compact linear activated");
     CHECK(L_mid.center_top.w == 79, "resize step 2 (79x24): chat gets 79/79 cols");
-    CHECK(f_mid.find("PROJETOS") == std::string::npos, "resize step 2 (79x24): sidebar hidden");
+    CHECK(f_mid.find("PROJECTS") == std::string::npos, "resize step 2 (79x24): sidebar hidden");
 
     // Shrink to 48x24 -> auto-compact active!
     app.handle_event(InputEvent{Key::Resize, "", 0, 0, 0, 48, 24});
@@ -293,7 +293,7 @@ void test_dynamic_resize_transitions() {
     WorkbenchLayout L2 = compute_layout(48, 24, app.state());
     CHECK(L2.effective_compact && L2.left.empty() && app.is_compact_active(),
           "resize step 3 (48x24): auto-compact active, sidebar collapsed");
-    CHECK(f2.find("PROJETOS") == std::string::npos, "resize step 3 (48x24): PROJETOS hidden");
+    CHECK(f2.find("PROJECTS") == std::string::npos, "resize step 3 (48x24): PROJECTS hidden");
     CHECK(f2.find("COLLIE_CHAT_VISIBLE_OK") != std::string::npos, "resize step 3 (48x24): chat readable");
 
     // Resize back to 120x36 -> automatically restores desktop layout!
@@ -302,7 +302,7 @@ void test_dynamic_resize_transitions() {
     WorkbenchLayout L3 = compute_layout(120, 36, app.state());
     CHECK(!L3.effective_compact && !L3.left.empty() && !L3.left_cockpit.empty() && !app.is_compact_active(),
           "resize step 4 (120x36): desktop sidebar & cockpit automatically restored");
-    CHECK(f3.find("PROJETOS") != std::string::npos, "resize step 4 (120x36): PROJETOS restored");
+    CHECK(f3.find("PROJECTS") != std::string::npos, "resize step 4 (120x36): PROJECTS restored");
 
     // Now force --compact: resizing 120x36 -> 48x24 -> 120x36 MUST keep compact layout!
     app.set_compact_mode(true);
@@ -313,7 +313,7 @@ void test_dynamic_resize_transitions() {
     WorkbenchLayout L4 = compute_layout(120, 36, app.state());
     CHECK(L4.effective_compact && L4.linear_compact && L4.left.empty() && L4.center_top.w == 120,
           "forced --compact stays compact (120/120 cols) after resize 48x24 -> 120x36");
-    CHECK(f4.find("PROJETOS") == std::string::npos, "forced --compact keeps PROJETOS hidden at 120x36");
+    CHECK(f4.find("PROJECTS") == std::string::npos, "forced --compact keeps PROJECTS hidden at 120x36");
 
     // Turning off compact_mode restores desktop cleanly
     app.toggle_compact_mode();
@@ -348,7 +348,7 @@ void test_cli_snapshot_and_compact_flag() {
           "CLI ./mako --demo --snapshot --plain --width 48 --height 24 exits 0");
     if (!out.empty() && out.back() == '\n') out.pop_back();
     verify_frame_bounds(out, 48, 24, "CLI 48x24");
-    CHECK(out.find("PROJETOS") == std::string::npos, "CLI 48x24 collapses PROJETOS sidebar");
+    CHECK(out.find("PROJECTS") == std::string::npos, "CLI 48x24 collapses PROJECTS sidebar");
 
     // 5b. --demo --snapshot --plain --compact --width 48 --height 24
     CHECK(run_cmd_capture("./mako --demo --snapshot --plain --compact --width 48 --height 24", out, rc) && rc == 0,
@@ -367,7 +367,7 @@ void test_cli_snapshot_and_compact_flag() {
           "CLI ./mako --demo --snapshot --plain --width 79 --height 24 exits 0");
     if (!out.empty() && out.back() == '\n') out.pop_back();
     verify_frame_bounds(out, 79, 24, "CLI auto 79x24");
-    CHECK(out.find("PROJETOS") == std::string::npos, "CLI auto 79x24 hides PROJETOS sidebar");
+    CHECK(out.find("PROJECTS") == std::string::npos, "CLI auto 79x24 hides PROJECTS sidebar");
     CHECK(split_lines(out)[0].find("MAKO") != std::string::npos, "CLI auto 79x24 uses 1-line MAKO header");
 
     // 5d. --demo --snapshot --plain --compact --width 120 --height 36 (forced compact on desktop!)
@@ -375,7 +375,7 @@ void test_cli_snapshot_and_compact_flag() {
           "CLI ./mako --demo --snapshot --plain --compact --width 120 --height 36 exits 0");
     if (!out.empty() && out.back() == '\n') out.pop_back();
     verify_frame_bounds(out, 120, 36, "CLI --compact 120x36");
-    CHECK(out.find("PROJETOS") == std::string::npos, "CLI --compact 120x36 hides PROJETOS sidebar");
+    CHECK(out.find("PROJECTS") == std::string::npos, "CLI --compact 120x36 hides PROJECTS sidebar");
     CHECK(split_lines(out)[0].find("MAKO") != std::string::npos &&
           split_lines(out)[0].find("CTX 62%") != std::string::npos,
           "CLI --compact 120x36 renders 1-line compact header");
@@ -385,7 +385,7 @@ void test_cli_snapshot_and_compact_flag() {
           "CLI ./mako --demo --snapshot --plain --width 120 --height 36 exits 0");
     if (!out.empty() && out.back() == '\n') out.pop_back();
     verify_frame_bounds(out, 120, 36, "CLI desktop 120x36");
-    CHECK(out.find("PROJETOS") != std::string::npos, "CLI desktop 120x36 keeps PROJETOS sidebar");
+    CHECK(out.find("PROJECTS") != std::string::npos, "CLI desktop 120x36 keeps PROJECTS sidebar");
 }
 
 } // namespace

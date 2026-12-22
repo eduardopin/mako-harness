@@ -585,7 +585,7 @@ void test_acp_adapter() {
     std::string sid;
     {
         wh::Json j = wh::Json::parse(acp.handle_jsonrpc_line(
-            R"({"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/pin/repo","model":"qwen3-32b"}})"));
+            R"({"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/workspace/repo","model":"qwen3-32b"}})"));
         sid = j.get("result").get("sessionId").as_str();
         CHECK(sid == "sess-qwen3-32b@ws");
     }

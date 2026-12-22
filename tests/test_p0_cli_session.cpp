@@ -5,6 +5,7 @@
 //      + multi-round stdout newline separation (never concatenates round text)
 //   4. SQLite MakoStore session persistence + --resume [last|<id>] restores prior turns verbatim
 //   5. Updated mako v4.4 CLI banners & --help documentation
+//   6. Headless --auto-approve blocks destructive shell commands; --trace writes spans or fails up front
 
 #include "../src/cli/cli_internal.hpp"
 #include "harness/agent_loop.hpp"
@@ -63,6 +64,7 @@ struct ScriptedSseReply {
     std::string tool_call_id;
     std::string tool_name;
     std::string tool_args_json;
+    bool        omit_usage = false;
 };
 
 class LoopbackMockOpenAIServer {
@@ -139,6 +141,8 @@ private:
     }
 
     static std::string build_sse_payload(const ScriptedSseReply& rep) {
+        const std::string usage =
+            rep.omit_usage ? "}\n\n" : ",\"usage\":{\"prompt_tokens\":64,\"completion_tokens\":12}}\n\n";
         std::ostringstream sse;
         if (!rep.content.empty()) {
             sse << "data: {\"id\":\"chatcmpl-mock\",\"object\":\"chat.completion.chunk\","
@@ -155,12 +159,10 @@ private:
                 << json_escape(rep.tool_args_json.empty() ? "{}" : rep.tool_args_json)
                 << "}}]},\"finish_reason\":null}]}\n\n";
             sse << "data: {\"id\":\"chatcmpl-mock\",\"object\":\"chat.completion.chunk\","
-                   "\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}],"
-                   "\"usage\":{\"prompt_tokens\":64,\"completion_tokens\":12}}\n\n";
+                   "\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]" << usage;
         } else {
             sse << "data: {\"id\":\"chatcmpl-mock\",\"object\":\"chat.completion.chunk\","
-                   "\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],"
-                   "\"usage\":{\"prompt_tokens\":64,\"completion_tokens\":12}}\n\n";
+                   "\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]" << usage;
         }
         sse << "data: [DONE]\n\n";
         return sse.str();
@@ -772,8 +774,10 @@ void test_h7_configurable_max_tool_rounds() {
                     "model = \"local-test\"\n"
                     "max_tool_rounds = 12\n");
 
+    // Vary the calls so this exercises the configured cap independently of the four-repeat guard.
     for (int r = 0; r < 7; ++r) {
-        srv.enqueue(ScriptedSseReply{"", "call_r_" + std::to_string(r), "list_files", "{}"});
+        srv.enqueue(ScriptedSseReply{"", "call_r_" + std::to_string(r), "list_files",
+                                      R"({"max_entries":)" + std::to_string(r + 1) + "}"});
     }
     srv.enqueue(ScriptedSseReply{"Completed 7 tool rounds!", "", "", ""});
 
@@ -784,6 +788,7 @@ void test_h7_configurable_max_tool_rounds() {
         ws, {}, {}, "", nullptr, 15000);
     CHECK(res8.exit_code == 0);
     CHECK(res8.stdout_data.find("Completed 7 tool rounds!") != std::string::npos);
+    CHECK(res8.stderr_data.find("stop_reason=Completed") != std::string::npos);
     CHECK(srv.chat_requests().size() == 8u);
 
     srv.clear_requests();
@@ -797,6 +802,7 @@ void test_h7_configurable_max_tool_rounds() {
         ws, {}, {}, "", nullptr, 15000);
     CHECK(res2.exit_code == 0);
     CHECK(res2.stdout_data.find("Reached max tool rounds limit (2 rounds") != std::string::npos);
+    CHECK(res2.stderr_data.find("stop_reason=MaxToolRounds") != std::string::npos);
     CHECK(srv.chat_requests().size() == 3u); // rounds 0, 1, 2
 
     srv.stop();
@@ -1071,7 +1077,129 @@ void test_h13_untrusted_repo_toml_hardening() {
 
 } // namespace
 
+// ============================================================================
+// Council wave A: headless AUTO fails closed, honest cache rate, --trace
+// ============================================================================
+void test_council_headless_auto_and_trace() {
+    LoopbackMockOpenAIServer srv;
+    CHECK(srv.start());
+    const std::string tmp    = make_temp_dir("council");
+    const std::string ws     = tmp + "/ws";
+    const std::string victim = ws + "/victim";
+    std::filesystem::create_directories(victim);
+    write_text_file(victim + "/keep.txt", "keep\n");
+    const std::string toml_path = tmp + "/local.toml";
+    write_text_file(toml_path,
+                    "[model]\nendpoint = \"" + srv.base_url() + "\"\nmodel = \"local-test\"\n"
+                    "ctx_hard_limit = 32768\nmax_output_tokens = 4096\n");
+    auto run = [&](std::vector<std::string> extra) {
+        std::vector<std::string> args{"--config", toml_path, "--workspace", ws, "--db", tmp + "/mako.db"};
+        args.insert(args.end(), extra.begin(), extra.end());
+        return wh::run_process_isolated(resolve_mako_binary(), args, ws, {}, {}, "", nullptr, 15000);
+    };
+    auto shell_reply = [](const std::string& cmd, bool omit_usage) {
+        wh::Json a = wh::Json::object();
+        a["cmd"] = cmd;
+        return ScriptedSseReply{"", "call_sh", "run_command", a.dump(), omit_usage};
+    };
+
+    // 1. `env rm -rf` is blocked, the directory survives, a safe command still runs, and all rounds are traced.
+    //    The server never sends usage, so no cache rate is printed.
+    const std::string trace = tmp + "/trace.jsonl";
+    srv.enqueue(shell_reply("env rm -rf " + victim, true));
+    srv.enqueue(shell_reply("echo safe > made.txt", true));
+    srv.enqueue(ScriptedSseReply{"Done.", "", "", "", true});
+    auto r = run({"--auto-approve", "--trace", trace, "--prompt", "Run the command"});
+    CHECK(r.exit_code == 0);
+    CHECK(read_text_file(victim + "/keep.txt") == "keep\n");
+    CHECK(r.stderr_data.find("run_command (exit=3,") != std::string::npos);
+    CHECK(read_text_file(ws + "/made.txt") == "safe\n");
+    CHECK(r.stderr_data.find("cache_hit=n/a") != std::string::npos);
+    const auto reqs = srv.chat_requests();
+    CHECK(reqs.size() == 3u);
+    if (reqs.size() >= 2u) {
+        CHECK(reqs[1].body.find("Blocked dangerous shell command in headless AUTO mode") != std::string::npos);
+    }
+    {
+        std::istringstream lines(read_text_file(trace));
+        std::string line;
+        size_t spans = 0;
+        while (std::getline(lines, line)) {
+            wh::Json j;
+            CHECK(wh::Json::try_parse(line, j));
+            CHECK(j.get("name").as_str() == "mako.llm.turn");
+            CHECK(j.get("gen_ai.usage.cache_read_input_tokens").as_int(-1) == 0);
+            ++spans;
+        }
+        CHECK(spans == 3u);
+    }
+
+    // 2. With usage the rate is printed as before
+    srv.enqueue(ScriptedSseReply{"Hi.", "", "", ""});
+    auto r2 = run({"--prompt", "Hello"});
+    CHECK(r2.exit_code == 0);
+    CHECK(r2.stderr_data.find("cache_hit=0.0%") != std::string::npos);
+
+    // 3. An unwritable trace path fails before any request
+    srv.clear_requests();
+    auto r3 = run({"--trace", "/nonexistent_dir_xyz/t.jsonl", "--prompt", "Hello"});
+    CHECK(r3.exit_code == 1);
+    CHECK(r3.stderr_data.find("/nonexistent_dir_xyz/t.jsonl") != std::string::npos);
+    CHECK(srv.chat_requests().empty());
+
+    // 4. collie-serve validates it too
+    auto r4 = wh::run_process_isolated(
+        resolve_mako_binary(),
+        {"collie-serve", "--mock", "--workspace", ws, "--db", tmp + "/c.db", "--collie-socket", tmp + "/c.sock",
+         "--trace", "/nonexistent_dir_xyz/t.jsonl"},
+        ws, {}, {}, "", nullptr, 15000);
+    CHECK(r4.exit_code == 1);
+    CHECK(r4.stderr_data.find("/nonexistent_dir_xyz/t.jsonl") != std::string::npos);
+
+    srv.stop();
+    std::filesystem::remove_all(tmp);
+}
+
+void test_council_headless_supervisor_and_wrapup() {
+    LoopbackMockOpenAIServer srv;
+    CHECK(srv.start());
+    const auto ws = make_temp_dir("supervision");
+    const auto run = [&]() {
+        return wh::run_process_isolated(resolve_mako_binary(),
+            {"--endpoint", srv.base_url(), "--model", "local-test", "--workspace", ws,
+             "--db", ws + "/session.db", "--auto-approve", "--prompt", "Run the check"},
+            ws, {}, {}, "", nullptr, 15000);
+    };
+    const std::string claim = "All tests pass and the bug is completely fixed!";
+    srv.enqueue({"", "failed", "run_command", R"({"cmd":"exit 1"})"});
+    srv.enqueue({claim, "", "", ""});
+    const auto failed = run();
+    CHECK(failed.exit_code == 0);
+    CHECK(failed.stdout_data.find(claim) != std::string::npos);
+    CHECK(failed.stdout_data.find("[supervisor]") == std::string::npos);
+    CHECK(failed.stderr_data.find("run_command (exit=1,") != std::string::npos);
+    CHECK(failed.stderr_data.find("[supervisor]") != std::string::npos);
+    CHECK(failed.stderr_data.find("L5") != std::string::npos);
+    CHECK(failed.stderr_data.find("last_test_exit_code=1") != std::string::npos);
+    CHECK(failed.stderr_data.find("stop_reason=Completed") != std::string::npos);
+
+    srv.clear_requests();
+    for (int i = 0; i < 4; ++i) {
+        srv.enqueue({"", "poll_" + std::to_string(i), "run_command", R"({"cmd":"echo still_checking"})"});
+    }
+    srv.enqueue({"Still waiting.", "", "", ""});
+    const auto loop = run();
+    CHECK(loop.exit_code == 0);
+    CHECK(loop.stdout_data.find("Still waiting.") != std::string::npos);
+    CHECK(loop.stderr_data.find("stop_reason=LoopGuardWrapup") != std::string::npos);
+    CHECK(srv.chat_requests().size() == 5u);
+    srv.stop();
+    std::filesystem::remove_all(ws);
+}
+
 int main() {
+    test_council_headless_supervisor_and_wrapup();
+    test_council_headless_auto_and_trace();
     test_toml_ctx_hard_limit_preservation();
     test_profile_plus_model_precedence();
     test_e2e_local_config_zero_cloud_hijack();

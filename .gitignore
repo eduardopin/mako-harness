@@ -11,6 +11,7 @@ build/
 dist/
 tests/test_*
 !tests/test_*.cpp
+!tests/test_*.sh
 tests/bench_*
 !tests/bench_*.cpp
 .harness/

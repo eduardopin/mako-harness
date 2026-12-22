@@ -183,6 +183,8 @@ class LoopbackHttpServer {
                 send_str(cfd, chunk_encode(
                     "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":1024,"
                     "\"prompt_tokens_details\":{\"cached_tokens\":960},\"completion_tokens\":32}}\n\n"));
+                send_str(cfd, chunk_encode(
+                    "data: {\"timings\":{\"predicted_per_second\":42,\"cache_n\":960}}\n\n"));
                 send_str(cfd, chunk_encode("data: [DONE]\n\n"));
                 send_str(cfd, "0\r\n\r\n");
             }
@@ -308,6 +310,7 @@ void test_http_and_provider() {
     std::vector<wh::ToolCall> acc_calls;
     wh::UsageStats usage{};
     bool saw_usage = false;
+    bool saw_timings = false;
     bool saw_done = false;
 
     bool ok = prov.stream_chat(
@@ -318,6 +321,10 @@ void test_http_and_provider() {
             if (!c.finish_reason.empty()) finish_reason = c.finish_reason;
             for (const auto& tc : c.tool_calls) acc_calls.push_back(tc);
             if (c.has_usage) { saw_usage = true; usage = c.usage; }
+            if (c.usage.decode_tok_s == 42.0f) {
+                saw_timings = true;
+                CHECK(!c.has_usage && !c.usage.measured && c.usage.cached_tokens == 0);
+            }
             if (c.done) saw_done = true;
         },
         stream_err);
@@ -333,7 +340,8 @@ void test_http_and_provider() {
         CHECK(acc_calls[0].name == "read_file");
         CHECK(acc_calls[0].arguments_json == "{\"path\":\"src/main.cpp\"}");
     }
-    CHECK(saw_usage);
+    CHECK(saw_timings);
+    CHECK(saw_usage && usage.measured);
     CHECK(usage.prompt_tokens == 1024);
     CHECK(usage.cached_tokens == 960);
     CHECK(usage.completion_tokens == 32);

@@ -173,6 +173,22 @@ void test_terminal_input_decoder() {
     CHECK(wdn.key == Key::MouseWheelDown && wdn.mouse_x == 39 && wdn.mouse_y == 9, "SGR 1006 MouseWheelDown");
 }
 
+void test_demo_composer_header() {
+    TuiApp app;
+    app.populate_demo_state();
+    for (auto [width, height] : {std::pair{80, 24}, {120, 36}, {160, 48}, {240, 70}}) {
+        const std::string frame = app.render_plain_snapshot(width, height);
+        CHECK(frame.find("/home/") == std::string::npos, "demo frame contains no user home path");
+        const size_t title = frame.find("MESSAGE");
+        CHECK(title != std::string::npos, "demo composer title is visible");
+        if (title == std::string::npos) continue;
+        const std::string header = frame.substr(title, frame.find('\n', title) - title);
+        CHECK(header.find("──[MODE: MANUAL") != std::string::npos,
+              "two border cells separate the composer title and mode badge on the same row");
+        CHECK(header.find("]─┐") != std::string::npos, "mode badge and right corner are intact");
+    }
+}
+
 void test_full_workbench_render_120x36() {
     TuiApp app;
     app.populate_demo_state();
@@ -201,13 +217,13 @@ void test_full_workbench_render_120x36() {
 
     // Header
     CHECK(plain.find("mako") != std::string::npos, "header contains mako");
-    CHECK(plain.find("feat/frente-a-pau-no-cuda") != std::string::npos, "header contains branch");
+    CHECK(plain.find("feat/q5k") != std::string::npos, "header contains branch");
     CHECK(plain.find("Qwen3.5-35B") != std::string::npos || plain.find("qwen") != std::string::npos ||
           plain.find(app.state().model_label) != std::string::npos, "header contains active model label");
 
-    // Panel 1: Left Sidebar — PROJETOS tree + quick-pane bar + tabbed FILES | STEPS | CKPT | MCP
-    CHECK(plain.find("PROJETOS") != std::string::npos, "PROJETOS title present");
-    CHECK(plain.find("[+ Novo]") != std::string::npos, "PROJETOS [+ Novo] header button present");
+    // Panel 1: Left Sidebar — PROJECTS tree + quick-pane bar + tabbed FILES | STEPS | CKPT | MCP
+    CHECK(plain.find("PROJECTS") != std::string::npos, "PROJECTS title present");
+    CHECK(plain.find("[+ New]") != std::string::npos, "PROJECTS [+ New] header button present");
     CHECK(plain.find("▾ warpgrid (2)") != std::string::npos, "expanded warpgrid space with ▾ arrow");
     CHECK(plain.find("▾ warp-harness (2)") != std::string::npos, "expanded warp-harness space with ▾ arrow");
     CHECK(plain.find("▸ letsappmeet (1)") != std::string::npos, "collapsed letsappmeet space with ▸ arrow");
@@ -225,7 +241,7 @@ void test_full_workbench_render_120x36() {
     CHECK(plain.find("CTX") != std::string::npos, "Bottom-left Cockpit CTX bar present");
     CHECK(plain.find("EFF") != std::string::npos, "Bottom-left Cockpit EFF bar present");
     CHECK(plain.find("Verdict:") != std::string::npos, "Bottom-left Cockpit Verdict present");
-    CHECK(plain.find("COMPACTAR") != std::string::npos, "Bottom-left Cockpit COMPACTAR verdict present");
+    CHECK(plain.find("Verdict: COMPACT ") != std::string::npos, "Bottom-left Cockpit COMPACT verdict present");
     CHECK(plain.find("Payback: 4.2t") != std::string::npos, "Bottom-left Cockpit Payback 4.2t present");
     CHECK(plain.find("Hit 96%") != std::string::npos, "Bottom-left Cockpit Hit % present");
     CHECK(plain.find("Reread 12%") != std::string::npos, "Bottom-left Cockpit Reread % present");
@@ -254,9 +270,10 @@ void test_full_workbench_render_120x36() {
     CHECK(plain.find("[r] Reject") != std::string::npos, "Diff action [r] Reject present");
     CHECK(plain.find("[A] Accept All") != std::string::npos, "Diff action [A] Accept All present");
     CHECK(plain.find("[z] Restore") != std::string::npos, "Diff action [z] Restore present");
+    CHECK(plain.find("[Esc] Close") != std::string::npos, "Diff action [Esc] Close present");
 
-    // Panel 4: Clean MENSAGEM Composer & VS Code Status Bar (internal logs kept out of typing box; available via /logs)
-    CHECK(plain.find("MENSAGEM") != std::string::npos || plain.find("COMANDO SHELL") != std::string::npos, "Input/Logs drawer title present");
+    // Panel 4: Clean MESSAGE Composer & VS Code Status Bar (internal logs kept out of typing box; available via /logs)
+    CHECK(plain.find("MESSAGE") != std::string::npos || plain.find("SHELL COMMAND") != std::string::npos, "Input/Logs drawer title present");
     CHECK(plain.find("[PASS] test_q5k_parity") == std::string::npos, "Composer typing box stays free of internal log clutter");
     CHECK(wh::tui::utf8_codepoint_width(0x26A1u) == 2, "Wide BMP emoji U+26A1 reports 2 display cols (prevents VTE bottom-row scroll)");
     CHECK(plain.find("M:3 A:1") != std::string::npos, "Status bar git badge counts present");
@@ -531,7 +548,7 @@ void test_split_vertical_panes() {
           "primary pane renders in SplitVertical");
     CHECK(plain.find("SPLIT: warp-harness") != std::string::npos,
           "secondary pane title renders in SplitVertical");
-    CHECK(plain.find("Layout LeftBottom ativo") != std::string::npos,
+    CHECK(plain.find("LeftBottom layout active") != std::string::npos,
           "secondary pane message renders side-by-side cleanly");
 
     // Toggle back to Single via Command Palette
@@ -857,18 +874,18 @@ void test_agentcenter_mini_ondemand_drawer() {
     CHECK(open_plain.find("RAM 14.2/32GB") != std::string::npos, "AgentCenter RAM health rendered");
     CHECK(open_plain.find("Load 1.42") != std::string::npos, "AgentCenter Load 1m rendered");
     CHECK(open_plain.find("PSI mem 0.0%") != std::string::npos, "AgentCenter PSI rendered");
-    CHECK(open_plain.find("Verdict: COMPACTAR") != std::string::npos, "AgentCenter Verdict rendered");
-    CHECK(open_plain.find("warpgrid/p1 em 71%") != std::string::npos, "AgentCenter top insight rendered");
+    CHECK(open_plain.find("Verdict: COMPACT") != std::string::npos, "AgentCenter Verdict rendered");
+    CHECK(open_plain.find("warpgrid/p1 at 71%") != std::string::npos, "AgentCenter top insight rendered");
     CHECK(open_plain.find("1. warpgrid/p1") != std::string::npos, "AgentCenter 30m burn ranking rendered");
     CHECK(open_plain.find("[h] Handoff") != std::string::npos, "AgentCenter [h] Handoff hint rendered");
     CHECK(open_plain.find("[r] Refresh") != std::string::npos, "AgentCenter [r] Refresh hint rendered");
-    CHECK(open_plain.find("Fechar (0% CPU)") != std::string::npos, "AgentCenter 0% CPU close hint rendered");
+    CHECK(open_plain.find("Close (0% CPU)") != std::string::npos, "AgentCenter 0% CPU close hint rendered");
 
-    // Empty insights displays "Tudo saudavel"
+    // Empty insights displays "All healthy"
     app.state().insights.clear();
     std::string healthy_plain = app.render_plain_snapshot(120, 36);
-    CHECK(healthy_plain.find("Tudo saudavel") != std::string::npos,
-          "AgentCenter shows Tudo saudavel when no insights");
+    CHECK(healthy_plain.find("All healthy") != std::string::npos,
+          "AgentCenter shows All healthy when no insights");
 
     // Click [▸] header close button -> closes AgentCenter Mini & fires on_toggle_agentcenter(false)
     app.handle_event(InputEvent{Key::MouseClick, "", L1.agentcenter_close_btn.x + 1, L1.agentcenter_close_btn.y, 0, 0, 0});
@@ -900,7 +917,7 @@ void test_setup_modal_help_modal_and_mcp_tab() {
           "header exposes clickable Setup, Help & Profile rects");
     CHECK(hdr_plain.find("[⚙ Setup]") != std::string::npos, "header renders [⚙ Setup] badge");
     CHECK(hdr_plain.find("[?]") != std::string::npos, "header renders [?] help badge");
-    CHECK(hdr_plain.find("[Perfil: Claude Work]") != std::string::npos, "header renders active profile badge");
+    CHECK(hdr_plain.find("[Profile: Claude Work]") != std::string::npos, "header renders active profile badge");
 
     // 1. Click [⚙ Setup] -> opens Setup & Connections modal
     app.handle_event(InputEvent{Key::MouseClick, "", L.header_setup_rect.x + 2, L.header_setup_rect.y, 0, 0, 0});
@@ -1046,7 +1063,7 @@ void test_mobile_termux_responsive_layout_and_overlays() {
           "mobile header [⚙] and [?] never overlap");
     if (!L48.header_profile_rect.empty()) {
         CHECK(!rects_overlap(L48.header_profile_rect, L48.header_setup_rect),
-              "mobile header [Perfil] and [⚙] never overlap");
+              "mobile header [Profile] and [⚙] never overlap");
     }
     CHECK(m48.find("mako") != std::string::npos, "mobile 48x24 header renders mako");
     CHECK(m48.find("CTX62%") != std::string::npos, "mobile 48x24 header renders compact CTX62%");
@@ -1116,7 +1133,7 @@ void test_mobile_termux_responsive_layout_and_overlays() {
     app.handle_event(InputEvent{Key::Escape, "", 0, 0, 0, 0, 0});
     CHECK(!app.state().help_modal_visible, "Esc closes Help modal on mobile");
 
-    // 6. Left ▸ rail -> opens mobile sidebar overlay (PROJETOS + FILES|STEPS|CKPT|MCP), interacts, closes via [◂], outside & Esc
+    // 6. Left ▸ rail -> opens mobile sidebar overlay (PROJECTS + FILES|STEPS|CKPT|MCP), interacts, closes via [◂], outside & Esc
     app.render_single_frame(48, 24);
     L48 = compute_layout(48, 24, app.state());
     int left_cy = L48.left_toggle_rect.y + L48.left_toggle_rect.h / 2;
@@ -1130,7 +1147,7 @@ void test_mobile_termux_responsive_layout_and_overlays() {
     CHECK(L_ov.left.w >= 24 && L_ov.left.w <= 34 && L_ov.left.h == 22,
           "mobile sidebar overlay width in [24,34] and full body_h");
     CHECK(L_ov.center_top.w >= 40, "center chat retains full width underneath floating sidebar overlay");
-    CHECK(ov_plain.find("PROJETOS") != std::string::npos, "mobile sidebar overlay renders PROJETOS");
+    CHECK(ov_plain.find("PROJECTS") != std::string::npos, "mobile sidebar overlay renders PROJECTS");
     CHECK(ov_plain.find("FILES") != std::string::npos && ov_plain.find("MCP") != std::string::npos,
           "mobile sidebar overlay renders sub-tabs FILES..MCP");
 
@@ -1253,25 +1270,25 @@ void test_projetos_quick_panes_and_pane_icons() {
     std::string plain = app.render_plain_snapshot(120, 36);
     WorkbenchLayout L = compute_layout(120, 36, app.state());
 
-    CHECK(plain.find("PROJETOS") != std::string::npos, "PROJETOS sidebar title rendered");
-    CHECK(plain.find("[+ Novo]") != std::string::npos, "PROJETOS [+ Novo] header button rendered");
+    CHECK(plain.find("PROJECTS") != std::string::npos, "PROJECTS sidebar title rendered");
+    CHECK(plain.find("[+ New]") != std::string::npos, "PROJECTS [+ New] header button rendered");
     CHECK(!L.left_new_project_btn.empty() && !L.left_collapse_btn.empty(),
-          "left sidebar exposes both [+ Novo] and [◂] clickable rects");
+          "left sidebar exposes both [+ New] and [◂] clickable rects");
     CHECK(!rects_overlap(L.left_new_project_btn, L.left_collapse_btn),
-          "[+ Novo] and [◂] header buttons do not overlap");
+          "[+ New] and [◂] header buttons do not overlap");
 
-    // Quick-Pane bar exposes native MAKO controls (+Term, +Agente/+Pane, +Modelo) and NO dead CLI buttons
+    // Quick-Pane bar exposes native MAKO controls (+Term, +Agent/+Pane, +Model) and NO dead CLI buttons
     CHECK(!L.quick_pane_bar.empty(), "quick_pane_bar rect allocated below project tree");
     CHECK(!rects_overlap(L.left_spaces, L.quick_pane_bar), "quick_pane_bar does not overlap left_spaces");
     CHECK(!rects_overlap(L.quick_pane_bar, L.left_subtab_hdr), "quick_pane_bar does not overlap subtab header");
     CHECK(!L.quick_pane_btns[0].empty() && rect_inside(L.quick_pane_btns[0], 120, 36),
           "quick_pane_btns[0] (+Term) allocated inside viewport");
     CHECK(!L.quick_pane_btns[1].empty() && rect_inside(L.quick_pane_btns[1], 120, 36),
-          "quick_pane_btns[1] (+Agente) allocated inside viewport");
+          "quick_pane_btns[1] (+Agent) allocated inside viewport");
     CHECK(L.quick_pane_btns[2].empty() && L.quick_pane_btns[3].empty(),
           "dead quick_pane_btns[2..3] slots removed");
     CHECK(!L.left_btn_model.empty() && rect_inside(L.left_btn_model, 120, 36),
-          "left_btn_model (+Modelo) allocated inside viewport");
+          "left_btn_model (+Model) allocated inside viewport");
     CHECK(!rects_overlap(L.quick_pane_btns[0], L.quick_pane_btns[1]) &&
           !rects_overlap(L.quick_pane_btns[0], L.left_btn_model) &&
           !rects_overlap(L.quick_pane_btns[1], L.left_btn_model),
@@ -1287,9 +1304,9 @@ void test_projetos_quick_panes_and_pane_icons() {
     CHECK(created_panes.size() == 1 && created_panes[0].first == "warpgrid" && created_panes[0].second == "terminal",
           "+Term quick-pane button fires terminal preset for active space");
     CHECK(new_native_panes.size() == 1 && new_native_panes[0] == "warpgrid",
-          "+Agente quick-pane button fires native on_new_pane for active space");
+          "+Agent quick-pane button fires native on_new_pane for active space");
     app.handle_event(InputEvent{Key::MouseClick, "", L.left_btn_model.x + 1, L.left_btn_model.y, 0, 0, 0});
-    CHECK(app.state().model_picker_visible, "+Modelo quick-pane button opens Model Picker");
+    CHECK(app.state().model_picker_visible, "+Model quick-pane button opens Model Picker");
     app.handle_event(InputEvent{Key::Escape, "", 0, 0, 0, 0, 0});
 
     // Pane icons & colored kind tags in project tree
@@ -1297,14 +1314,12 @@ void test_projetos_quick_panes_and_pane_icons() {
     CHECK(plain.find("WG p1 Q5_K Vulkan") != std::string::npos, "warpgrid pane renders WG tag");
     CHECK(plain.find("CL p1 TUI v2 Dock") != std::string::npos, "claude pane renders CL tag");
 
-    // Widened sidebar (38 cols -> iw=36) renders full native buttons (+Term +Agente +Modelo) and NO dead CLI buttons
+    // Widened sidebar (38 cols -> iw=36) renders full native buttons (+Term +Agent +Model) and NO dead CLI buttons
     app.state().layout.left_width = 38;
     app.state().left_width        = 38;
     std::string wide_plain = app.render_plain_snapshot(120, 36);
     WorkbenchLayout Lw = compute_layout(120, 36, app.state());
-    CHECK(wide_plain.find("+Term") != std::string::npos, "wide sidebar renders +Term");
-    CHECK(wide_plain.find("+Agente") != std::string::npos, "wide sidebar renders +Agente");
-    CHECK(wide_plain.find("+Modelo") != std::string::npos, "wide sidebar renders +Modelo");
+    CHECK(wide_plain.find("+Term +Agent +Model ") != std::string::npos, "wide sidebar renders all three actions");
     CHECK(wide_plain.find("+Claude") == std::string::npos, "wide sidebar does NOT render dead +Claude");
     CHECK(wide_plain.find("+Codex") == std::string::npos, "wide sidebar does NOT render dead +Codex");
     CHECK(wide_plain.find("+Gemini") == std::string::npos, "wide sidebar does NOT render dead +Gemini");
@@ -1341,18 +1356,18 @@ void test_welcome_quickstart_card() {
     WorkbenchLayout L = compute_layout(120, 36, app.state());
 
     CHECK(!L.welcome_card_rect.empty(), "empty pane allocates centered welcome_card_rect");
-    CHECK(plain.find("mako · Projeto: warpgrid") != std::string::npos, "Welcome card header renders project name");
+    CHECK(plain.find("mako · Project: warpgrid") != std::string::npos, "Welcome card header renders project name");
     CHECK(plain.find("[+ Terminal]") != std::string::npos, "Welcome card renders [+ Terminal]");
-    CHECK(plain.find("[+ Nova Pane]") != std::string::npos, "Welcome card renders [+ Nova Pane]");
-    CHECK(plain.find("[+ Modelo]") != std::string::npos, "Welcome card renders [+ Modelo]");
+    CHECK(plain.find("[+ New Pane]") != std::string::npos, "Welcome card renders [+ New Pane]");
+    CHECK(plain.find("[+ Model]") != std::string::npos, "Welcome card renders [+ Model]");
     CHECK(plain.find("[+ Claude]") == std::string::npos, "Welcome card does NOT render dead [+ Claude]");
     CHECK(plain.find("[+ Codex]") == std::string::npos, "Welcome card does NOT render dead [+ Codex]");
     CHECK(plain.find("[+ Gemini]") == std::string::npos, "Welcome card does NOT render dead [+ Gemini]");
-    CHECK(plain.find("[+ Abrir Projeto]") != std::string::npos, "Welcome card renders [+ Abrir Projeto]");
-    CHECK(plain.find("[⚙ Contas]") != std::string::npos, "Welcome card renders [⚙ Contas]");
+    CHECK(plain.find("[+ Open Project]") != std::string::npos, "Welcome card renders [+ Open Project]");
+    CHECK(plain.find("[⚙ Accounts]") != std::string::npos, "Welcome card renders [⚙ Accounts]");
     CHECK(plain.find("[📋 AgenFK]") != std::string::npos, "Welcome card renders [📋 AgenFK]");
     CHECK(plain.find("Ctrl+V") != std::string::npos, "Welcome card renders drag/paste hint");
-    CHECK(plain.find("Ctrl+E: Novo") != std::string::npos, "Welcome card renders shortcuts hint");
+    CHECK(plain.find("Ctrl+E: New") != std::string::npos, "Welcome card renders shortcuts hint");
 
     const int active_welcome_slots[6] = {0, 1, 2, 4, 5, 6};
     CHECK(L.welcome_btn_rects[3].empty(), "dead welcome_btn_rects[3] slot is empty");
@@ -1366,25 +1381,25 @@ void test_welcome_quickstart_card() {
         }
     }
 
-    // Click Row 1 buttons: [+ Terminal], [+ Nova Pane], [+ Modelo]
+    // Click Row 1 buttons: [+ Terminal], [+ New Pane], [+ Model]
     app.handle_event(InputEvent{Key::MouseClick, "", L.welcome_btn_rects[0].x + 1, L.welcome_btn_rects[0].y, 0, 0, 0});
     CHECK(presets_fired.size() == 1 && presets_fired[0] == "terminal",
           "Welcome [+ Terminal] invokes terminal preset");
 
     app.handle_event(InputEvent{Key::MouseClick, "", L.welcome_btn_rects[1].x + 1, L.welcome_btn_rects[1].y, 0, 0, 0});
-    CHECK(new_pane_clicks == 1, "Welcome [+ Nova Pane] invokes on_new_pane");
+    CHECK(new_pane_clicks == 1, "Welcome [+ New Pane] invokes on_new_pane");
 
     app.handle_event(InputEvent{Key::MouseClick, "", L.welcome_btn_rects[2].x + 1, L.welcome_btn_rects[2].y, 0, 0, 0});
-    CHECK(app.state().model_picker_visible, "Welcome [+ Modelo] opens Model Picker modal");
+    CHECK(app.state().model_picker_visible, "Welcome [+ Model] opens Model Picker modal");
     app.handle_event(InputEvent{Key::Escape, "", 0, 0, 0, 0, 0});
 
-    // Click Row 2 buttons: [+ Abrir Projeto], [⚙ Contas], [📋 AgenFK]
+    // Click Row 2 buttons: [+ Open Project], [⚙ Accounts], [📋 AgenFK]
     app.handle_event(InputEvent{Key::MouseClick, "", L.welcome_btn_rects[4].x + 1, L.welcome_btn_rects[4].y, 0, 0, 0});
-    CHECK(app.state().project_modal_visible, "Welcome [+ Abrir Projeto] opens Project modal");
+    CHECK(app.state().project_modal_visible, "Welcome [+ Open Project] opens Project modal");
     app.handle_event(InputEvent{Key::Escape, "", 0, 0, 0, 0, 0});
 
     app.handle_event(InputEvent{Key::MouseClick, "", L.welcome_btn_rects[5].x + 1, L.welcome_btn_rects[5].y, 0, 0, 0});
-    CHECK(app.state().setup_modal_visible, "Welcome [⚙ Contas] opens Setup modal");
+    CHECK(app.state().setup_modal_visible, "Welcome [⚙ Accounts] opens Setup modal");
     app.handle_event(InputEvent{Key::Escape, "", 0, 0, 0, 0, 0});
 
     app.handle_event(InputEvent{Key::MouseClick, "", L.welcome_btn_rects[6].x + 1, L.welcome_btn_rects[6].y, 0, 0, 0});
@@ -1420,9 +1435,9 @@ void test_open_project_modal() {
     app.render_single_frame(120, 36);
     WorkbenchLayout L = compute_layout(120, 36, app.state());
 
-    // 1. Click [+ Novo] button in PROJETOS header -> opens ABRIR / NOVO PROJETO modal
+    // 1. Click [+ New] button in PROJECTS header -> opens ABRIR / NOVO PROJETO modal
     app.handle_event(InputEvent{Key::MouseClick, "", L.left_new_project_btn.x + 2, L.left_new_project_btn.y, 0, 0, 0});
-    CHECK(app.state().project_modal_visible, "clicking [+ Novo] opens ABRIR / NOVO PROJETO modal");
+    CHECK(app.state().project_modal_visible, "clicking [+ New] opens ABRIR / NOVO PROJETO modal");
 
     std::string m_plain = app.render_plain_snapshot(120, 36);
     CHECK(m_plain.find("NOVO PROJETO / TERMINAL") != std::string::npos, "Project modal title renders");
@@ -1437,7 +1452,7 @@ void test_open_project_modal() {
     app.handle_event(InputEvent{Key::Down, "", 0, 0, 0, 0, 0});
     app.handle_event(InputEvent{Key::Enter, "", 0, 0, 0, 0, 0});
     CHECK(!app.state().project_modal_visible, "Enter closes Project modal");
-    CHECK(open_calls == 1 && opened_path == "/home/pin/projects/warpgrid" && !opened_git_init && opened_fk_id.empty(),
+    CHECK(open_calls == 1 && opened_path == "/workspace/warpgrid" && !opened_git_init && opened_fk_id.empty(),
           "Down + Enter submits selected candidate path without git_init");
 
     // 3. Ctrl+E opens modal; pressing 'g' with empty input submits candidate 0 (agenfkplus) with git_init=true
@@ -1445,7 +1460,7 @@ void test_open_project_modal() {
     CHECK(app.state().project_modal_visible, "Ctrl+E opens Project modal");
     app.handle_event(InputEvent{Key::Char, "g", 0, 0, 0, 0, 0});
     CHECK(!app.state().project_modal_visible, "'g' submits and closes Project modal");
-    CHECK(open_calls == 2 && opened_path == "/home/pin/projects/agenfkplus" &&
+    CHECK(open_calls == 2 && opened_path == "/workspace/agenfkplus" &&
           opened_git_init && opened_fk_id == "proj-agenfkplus",
           "'g' on candidate fires on_open_or_create_project with git_init=true and agenfk_id");
 
@@ -1541,8 +1556,8 @@ void test_novo_terminal_modal_option() {
     TuiApp app;
     app.populate_demo_state();
     app.state().project_candidates = {
-        {"Novo Terminal (navegar por cd)", "/home/pin", "terminal", ""},
-        {"warpgrid", "/home/pin/projects/warpgrid", "dir", ""}
+        {"Novo Terminal (navegar por cd)", "/workspace", "terminal", ""},
+        {"warpgrid", "/workspace/warpgrid", "dir", ""}
     };
 
     std::string term_dir_cb;
@@ -1566,7 +1581,7 @@ void test_novo_terminal_modal_option() {
     // 2. Enter on row 0 (source == "terminal") fires on_open_new_terminal, not on_open_or_create_project
     app.handle_event(InputEvent{Key::Enter, "", 0, 0, 0, 0, 0});
     CHECK(!app.state().project_modal_visible, "Enter on terminal candidate closes modal");
-    CHECK(term_calls == 1 && term_dir_cb == "/home/pin", "Enter on terminal candidate fires on_open_new_terminal");
+    CHECK(term_calls == 1 && term_dir_cb == "/workspace", "Enter on terminal candidate fires on_open_new_terminal");
     CHECK(proj_path_cb.empty(), "Enter on terminal candidate does not fire on_open_or_create_project");
 
     // 3. Hotkey [t] when input is empty opens a new terminal
@@ -1601,11 +1616,11 @@ void test_model_picker_modal() {
 
     app.render_single_frame(120, 36);
     WorkbenchLayout L = compute_layout(120, 36, app.state());
-    CHECK(!L.left_btn_model.empty(), "PROJETOS bar exposes clickable +Modelo button");
+    CHECK(!L.left_btn_model.empty(), "PROJECTS bar exposes clickable +Model button");
 
-    // 1. Click +Modelo button -> opens Model Picker Modal
+    // 1. Click +Model button -> opens Model Picker Modal
     app.handle_event(InputEvent{Key::MouseClick, "", L.left_btn_model.x + 1, L.left_btn_model.y, 0, 0, 0});
-    CHECK(app.state().model_picker_visible, "clicking +Modelo opens Model Picker modal");
+    CHECK(app.state().model_picker_visible, "clicking +Model opens Model Picker modal");
 
     std::string snap = app.render_plain_snapshot(120, 36);
     CHECK(snap.find("ESCOLHER MODELO (F6 / Alt+M)") != std::string::npos,
@@ -2178,22 +2193,22 @@ void test_w6_tui_interactive_ux() {
         CHECK(!L.hdr_btn_mode.empty(), "W6: hdr_btn_mode allocated in desktop header");
         CHECK(!rects_overlap(L.hdr_btn_mode, L.top_memory_badge),
               "W6: hdr_btn_mode does not overlap [Mem] badge");
-        CHECK(s_manual.find("[MODO: MANUAL · Shift+Tab->AUTO]") != std::string::npos,
-              "W6: Prompt border renders [MODO: MANUAL · Shift+Tab->AUTO]");
+        CHECK(s_manual.find("[MODE: MANUAL · Shift+Tab->AUTO]") != std::string::npos,
+              "W6: Prompt border renders [MODE: MANUAL · Shift+Tab->AUTO]");
 
         // Click prompt mode pill -> MANUAL (1) -> AUTO (2)
         app.handle_event(InputEvent{Key::MouseClick, "", L.prompt_mode_rect.x + 2, L.prompt_mode_rect.y, 0, 0, 0});
         CHECK(app.state().execution_mode == 2, "W6: Clicking prompt_mode_rect cycles MANUAL -> AUTO");
         std::string s_auto = app.render_plain_snapshot(120, 36);
-        CHECK(s_auto.find("[MODO: FULL AUTO · Shift+Tab]") != std::string::npos,
-              "W6: Prompt border updates to [MODO: FULL AUTO · Shift+Tab]");
+        CHECK(s_auto.find("[MODE: FULL AUTO · Shift+Tab]") != std::string::npos,
+              "W6: Prompt border updates to [MODE: FULL AUTO · Shift+Tab]");
 
         // Shift+Tab (Key::BackTab) -> AUTO (2) -> PLAN (0)
         app.handle_event(InputEvent{Key::BackTab, "", 0, 0, 0, 0, 0, MOD_SHIFT});
         CHECK(app.state().execution_mode == 0, "W6: Shift+Tab cycles AUTO -> PLAN");
         std::string s_plan = app.render_plain_snapshot(120, 36);
-        CHECK(s_plan.find("[MODO: PLAN · Shift+Tab->AUTO]") != std::string::npos,
-              "W6: Prompt border updates to [MODO: PLAN · Shift+Tab->AUTO]");
+        CHECK(s_plan.find("[MODE: PLAN · Shift+Tab->AUTO]") != std::string::npos,
+              "W6: Prompt border updates to [MODE: PLAN · Shift+Tab->AUTO]");
 
         // Click header mode badge -> PLAN (0) -> MANUAL (1)
         L = compute_layout(120, 36, app.state());
@@ -2586,7 +2601,8 @@ void test_herdr_selection_autocopy_and_zoom() {
 
     Message m1;
     m1.role = Role::Assistant;
-    m1.content = "Check /home/pin/projects/mako and run:\n```bash\necho hello_herdr\n```";
+    const std::string path = "/workspace/mako";
+    m1.content = "Check " + path + " and run:\n```bash\necho hello_herdr\n```";
     app.state().messages.push_back(m1);
 
     // Render frame so Screen cells contain the chat message
@@ -2594,7 +2610,7 @@ void test_herdr_selection_autocopy_and_zoom() {
     WorkbenchLayout L = compute_layout(120, 36, app.state());
     CHECK(!L.center_primary.empty(), "Chat pane exists for selection test");
 
-    // Find the row and exact terminal column where "/home/pin/projects/mako" starts
+    // Find the row and exact terminal column where "/workspace/mako" starts
     int found_y = -1;
     int found_x = -1;
     for (int y = L.center_primary.y + 1; y < L.center_primary.y + L.center_primary.h - 1; ++y) {
@@ -2605,7 +2621,7 @@ void test_herdr_selection_autocopy_and_zoom() {
             for (size_t bi = 0; bi < ch.size(); ++bi) byte_to_col.push_back(x);
             row_txt += ch;
         }
-        size_t pos = row_txt.find("/home/pin/projects/mako");
+        size_t pos = row_txt.find(path);
         if (pos != std::string::npos && pos < byte_to_col.size()) {
             found_y = y;
             found_x = byte_to_col[pos];
@@ -2614,14 +2630,15 @@ void test_herdr_selection_autocopy_and_zoom() {
     }
     CHECK(found_y >= 0 && found_x >= 0, "Located rendered path text inside chat pane");
 
+    const int path_end = found_x + utf8_display_width(path) - 1;
     // 1. Drag-select across the path and release -> auto-copies (Herdr copy_on_select=true)
     app.handle_event(InputEvent{Key::MouseClick, "", found_x, found_y, 0, 0, 0});
-    app.handle_event(InputEvent{Key::MouseDrag, "", found_x + 22, found_y, 0, 0, 0});
+    app.handle_event(InputEvent{Key::MouseDrag, "", path_end, found_y, 0, 0, 0});
     CHECK(app.state().selection.active, "Drag activates live selection highlight");
-    app.handle_event(InputEvent{Key::MouseRelease, "", found_x + 22, found_y, 0, 0, 0});
+    app.handle_event(InputEvent{Key::MouseRelease, "", path_end, found_y, 0, 0, 0});
     CHECK(!app.state().selection.active, "Auto-copy clears selection after mouse release");
-    CHECK(captured_clip == "/home/pin/projects/mako", "Drag-select auto-copied exact path");
-    CHECK(app.state().pending_osc52_payload == "/home/pin/projects/mako", "OSC 52 payload queued");
+    CHECK(captured_clip == path, "Drag-select auto-copied exact path");
+    CHECK(app.state().pending_osc52_payload == path, "OSC 52 payload queued");
     CHECK(!app.state().toast_text.empty(), "Herdr clipboard toast is populated");
 
     // Render frame with toast visible -> verify toast appears in rendered screen
@@ -2634,12 +2651,12 @@ void test_herdr_selection_autocopy_and_zoom() {
     app.handle_event(InputEvent{Key::MouseClick, "", found_x + 4, found_y, 0, 0, 0});
     app.handle_event(InputEvent{Key::MouseRelease, "", found_x + 4, found_y, 0, 0, 0});
     app.handle_event(InputEvent{Key::MouseClick, "", found_x + 4, found_y, 0, 0, 0});
-    CHECK(captured_clip == "/home/pin/projects/mako", "Double-click auto-copied full path word");
+    CHECK(captured_clip == path, "Double-click auto-copied full path word");
 
     // 3. Triple-click on the same spot -> selects full trimmed line and auto-copies
     captured_clip.clear();
     app.handle_event(InputEvent{Key::MouseClick, "", found_x + 4, found_y, 0, 0, 0});
-    CHECK(captured_clip.find("Check /home/pin/projects/mako") != std::string::npos,
+    CHECK(captured_clip.find("Check /workspace/mako") != std::string::npos,
           "Triple-click auto-copied full trimmed line");
 
     // 4. Manual copy_on_select=false retains selection until Ctrl+C copies & clears it
@@ -2648,12 +2665,12 @@ void test_herdr_selection_autocopy_and_zoom() {
     captured_clip.clear();
     app.state().selection.last_click_ms = 0;
     app.handle_event(InputEvent{Key::MouseClick, "", found_x, found_y, 0, 0, 0});
-    app.handle_event(InputEvent{Key::MouseDrag, "", found_x + 9, found_y, 0, 0, 0});
-    app.handle_event(InputEvent{Key::MouseRelease, "", found_x + 9, found_y, 0, 0, 0});
+    app.handle_event(InputEvent{Key::MouseDrag, "", found_x + 10, found_y, 0, 0, 0});
+    app.handle_event(InputEvent{Key::MouseRelease, "", found_x + 10, found_y, 0, 0, 0});
     CHECK(app.state().selection.active && captured_clip.empty(),
           "Manual mode retains selection until Ctrl+C");
     app.handle_event(InputEvent{Key::CtrlC, "", 0, 0, 0, 0, 0});
-    CHECK(!app.state().selection.active && captured_clip == "/home/pin/",
+    CHECK(!app.state().selection.active && captured_clip == "/workspace/",
           "Ctrl+C copies active selection and clears highlight without quitting");
 
     // 5. Right-click with no selection pastes from clipboard
@@ -2941,6 +2958,7 @@ int main() {
     test_themes();
     test_screen_double_buffer_and_utf8();
     test_terminal_input_decoder();
+    test_demo_composer_header();
     test_full_workbench_render_120x36();
     test_cockpit_zones_and_cache_break_alert();
     test_spaces_drilldown_and_pane_selection();

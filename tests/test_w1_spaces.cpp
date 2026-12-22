@@ -44,13 +44,13 @@ void test_spaces_crud_and_drilldown() {
     wh::SpaceManager mgr;
     uint64_t r0 = mgr.revision();
 
-    std::string sp1 = mgr.add_space("warpgrid", "/home/pin/projects/warpgrid", "main", true);
+    std::string sp1 = mgr.add_space("warpgrid", "/workspace/warpgrid", "main", true);
     uint64_t r1 = mgr.revision();
     CHECK(!sp1.empty());
     CHECK(wh::is_safe_collie_id(sp1));
     CHECK(r1 > r0);
 
-    std::string sp2 = mgr.add_space("letsappmeet", "/home/pin/projects/letsappmeet", "fix/tls", false);
+    std::string sp2 = mgr.add_space("letsappmeet", "/workspace/letsappmeet", "fix/tls", false);
     uint64_t r2 = mgr.revision();
     CHECK(!sp2.empty());
     CHECK(sp2 != sp1);
@@ -581,16 +581,16 @@ void test_thread_safety() {
 // ============================================================================
 void test_update_space_path_dynamic() {
     wh::SpaceManager mgr;
-    std::string sp = mgr.add_space("~", "/home/pin", "no-git", true);
+    std::string sp = mgr.add_space("~", "/workspace", "no-git", true);
     std::string p1 = mgr.add_pane(sp, "Term", "terminal", "shell", "no-git");
     uint64_t r0 = mgr.revision();
 
-    CHECK(mgr.update_space_path(sp, "/home/pin/projects/warpgrid", "warpgrid", "main", 3, 1));
+    CHECK(mgr.update_space_path(sp, "/workspace/warpgrid", "warpgrid", "main", 3, 1));
     CHECK(mgr.revision() > r0);
 
     wh::Space s_after;
     CHECK(mgr.get_space(sp, s_after));
-    CHECK(s_after.repo_path == "/home/pin/projects/warpgrid");
+    CHECK(s_after.repo_path == "/workspace/warpgrid");
     CHECK(s_after.name == "warpgrid");
     CHECK(s_after.branch == "main");
     CHECK(s_after.modified_count == 3);
@@ -602,7 +602,7 @@ void test_update_space_path_dynamic() {
 
     // No-op update does not bump revision
     uint64_t r1 = mgr.revision();
-    CHECK(mgr.update_space_path(sp, "/home/pin/projects/warpgrid", "warpgrid", "main", 3, 1));
+    CHECK(mgr.update_space_path(sp, "/workspace/warpgrid", "warpgrid", "main", 3, 1));
     CHECK(mgr.revision() == r1);
 
     // Invalid inputs rejected cleanly

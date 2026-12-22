@@ -23,6 +23,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <iostream>
 #include <map>
@@ -425,6 +426,7 @@ void test_collie_headless_host_full_e2e() {
     opts.base_cfg.execution_mode = wh::AgentExecutionMode::Manual;
     opts.base_cfg.sandbox_enabled = false;
     opts.provider_factory = [mock](const wh::HarnessConfig&) { return mock; };
+    opts.trace_path = (td.path / "trace.jsonl").string();
 
     const std::vector<std::pair<std::string, std::string>> v1 = {{"X-Collie-Session", "1"}};
     std::string pane_id;
@@ -548,6 +550,13 @@ void test_collie_headless_host_full_e2e() {
             CHECK(found_markdown_final);
             CHECK(!any_partial_left);
             CHECK(found_idle_state);
+
+            std::ifstream trace_in(opts.trace_path);
+            std::string span_line;
+            CHECK(static_cast<bool>(std::getline(trace_in, span_line)));
+            wh::Json span;
+            CHECK(wh::Json::try_parse(span_line, span));
+            CHECK(span.get("gen_ai.usage.cache_read_input_tokens").as_int(-1) == 80);
         }
 
         // 2d. Interactive Tool Approval Round-Trip (Allow -> tool executes -> done!)
@@ -560,7 +569,7 @@ void test_collie_headless_host_full_e2e() {
             tc.name           = "write_file";
             tc.arguments_json = R"({"path":"approved_by_phone.txt","content":"approved via collie mobile\n"})";
             mock->enqueue_tool_calls({tc}, "Writing file now.");
-            mock->enqueue_text("File `approved_by_phone.txt` created.");
+            mock->enqueue_text("File `approved_by_phone.txt` created. All tests pass!");
 
             auto snap0 = get_snapshot(sock);
             const auto* p0 = find_pane_in_snap(snap0, pane_id);
@@ -632,6 +641,7 @@ void test_collie_headless_host_full_e2e() {
             CHECK(wh::Json::try_parse(rev.body, evj));
             bool found_tool_done = false;
             bool found_final_reply = false;
+            int supervisor_notices = 0;
             for (const auto& ev : evj.get("events").as_arr()) {
                 if (ev.get("type").as_str() != "item") continue;
                 const auto& it = ev.get("item");
@@ -644,9 +654,14 @@ void test_collie_headless_host_full_e2e() {
                     it.get("text").as_str().find("approved_by_phone.txt") != std::string::npos) {
                     found_final_reply = true;
                 }
+                if (it.get("kind").as_str() == "notice" &&
+                    it.get("text").as_str().find("Supervisor L5") != std::string::npos) {
+                    ++supervisor_notices;
+                }
             }
             CHECK(found_tool_done);
             CHECK(found_final_reply);
+            CHECK(supervisor_notices == 1);
         }
 
         // 2e. Interactive Tool Approval Deny -> tool NOT executed & status "denied"

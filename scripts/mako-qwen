@@ -18,11 +18,15 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
-MAKO_BIN="${MAKO_BIN:-${HOME}/projects/mako/mako}"
-DAEMON_BIN="${MAKO_DAEMON_BIN:-${HOME}/projects/mako/mako-daemon}"
-TRICK_DIR="${MAKO_COLLIE_TRICK_DIR:-${HOME}/projects/mako/collie-trick/warpgrid-dash}"
+BIN_DIR="$REPO_ROOT"
+if [[ -x "$SCRIPT_DIR/mako" ]]; then
+    BIN_DIR="$SCRIPT_DIR"
+fi
+MAKO_BIN="${MAKO_BIN:-$BIN_DIR/mako}"
+DAEMON_BIN="${MAKO_DAEMON_BIN:-$BIN_DIR/mako-daemon}"
+TRICK_DIR="${MAKO_COLLIE_TRICK_DIR:-$REPO_ROOT/collie-trick/warpgrid-dash}"
 
-CU_LIB="${WARPGRID_CUDA_LIB:-${HOME}/projects/warpgrid/.cuda-toolchain/lib/python3.12/site-packages/nvidia/cu13/lib}"
+CU_LIB="$HOME/projects/warpgrid/.cuda-toolchain/lib/python3.12/site-packages/nvidia/cu13/lib"
 if [[ -d "$CU_LIB" && ":${LD_LIBRARY_PATH:-}:" != *":$CU_LIB:"* ]]; then
     export LD_LIBRARY_PATH="$CU_LIB${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 fi
@@ -54,7 +58,7 @@ INSTANCE="${WARPGRID_INSTANCE:-mako-qwen}"
 PORT="${WARPGRID_PORT:-38471}"
 MODEL_NAME="${MAKO_MODEL_NAME:-Qwen4-35B-A3B}"
 START_TIMEOUT_MS="${WARPGRID_START_TIMEOUT_MS:-180000}"
-HEAVY_LOCK="${XDG_CACHE_HOME:-${HOME}/.cache}/mako/heavy.lock"
+HEAVY_LOCK="$HOME/.cache/squad/heavy.lock"
 
 UID_NUM="$(id -u)"
 RUNTIME_BASE="${XDG_RUNTIME_DIR:-/tmp/mako-${UID_NUM}}"
@@ -210,10 +214,8 @@ find_collie_bin() {
 find_mako_dash_bin() {
     if [[ -n "${MAKO_DASH_BIN:-}" && -x "${MAKO_DASH_BIN}" ]]; then
         printf '%s\n' "$MAKO_DASH_BIN"
-    elif [[ -x "${HOME}/projects/mako/mako-dash" ]]; then
-        printf '%s\n' "${HOME}/projects/mako/mako-dash"
-    elif [[ -x "$REPO_ROOT/mako-dash" ]]; then
-        printf '%s\n' "$REPO_ROOT/mako-dash"
+    elif [[ -x "$BIN_DIR/mako-dash" ]]; then
+        printf '%s\n' "$BIN_DIR/mako-dash"
     elif command -v mako-dash >/dev/null 2>&1; then
         command -v mako-dash
     else
@@ -505,8 +507,10 @@ run_dash() {
 run_collie_info() {
     local cbin tailnet_url trick_path
     trick_path="$TRICK_DIR"
-    if [[ ! -d "$trick_path" && -d "$REPO_ROOT/collie-trick/warpgrid-dash" ]]; then
-        trick_path="$REPO_ROOT/collie-trick/warpgrid-dash"
+    if [[ ! -d "$trick_path" && -d "$REPO_ROOT/share/mako/collie-trick/warpgrid-dash" ]]; then
+        trick_path="$REPO_ROOT/share/mako/collie-trick/warpgrid-dash"
+    elif [[ ! -d "$trick_path" && -d "$REPO_ROOT/share/collie-trick/warpgrid-dash" ]]; then
+        trick_path="$REPO_ROOT/share/collie-trick/warpgrid-dash"
     fi
 
     echo "=== Collie Service ==="

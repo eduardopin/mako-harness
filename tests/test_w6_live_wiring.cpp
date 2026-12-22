@@ -475,6 +475,26 @@ void test_async_turn_full_engine_roundtrip() {
     CHECK(std::filesystem::exists(td.path / ".mako/shadow_decisions.jsonl"));
     CHECK(std::filesystem::exists(td.path / ".mako/mako.db"));
 
+    // A later edit invalidates the green result. The TUI must record exactly one decision per turn.
+    app.on_change_execution_mode(static_cast<int>(wh::AgentExecutionMode::Auto));
+    mock->enqueue_tool_calls({{"write", "write_file", R"({"path":"revision.txt","content":"one"})"}});
+    mock->enqueue_tool_calls({{"green", "run_command", R"({"cmd":"test -f revision.txt"})"}});
+    mock->enqueue_tool_calls({{"edit", "edit_file", R"({"path":"revision.txt","target":"one","replacement":"two"})"}});
+    mock->enqueue_text("All tests pass!");
+    app.on_submit_prompt("Update revision.txt");
+    CHECK(wait_until([&]() {
+        app.on_poll_tick(app.state());
+        return !rt.is_turn_running() && !app.state().live.active;
+    }));
+    CHECK(app.state().supervisor_alert.find("Supervisor L5") != std::string::npos);
+    CHECK(app.state().supervisor_alert.find("edited after") != std::string::npos);
+    std::ifstream shadow(td.path / ".mako/shadow_decisions.jsonl");
+    std::string row;
+    CHECK(std::getline(shadow, row) && row.find("no_test_run") != std::string::npos);
+    CHECK(std::getline(shadow, row) && row.find("stale_test") != std::string::npos);
+    CHECK(!std::getline(shadow, row));
+    app.on_change_execution_mode(static_cast<int>(wh::AgentExecutionMode::Manual));
+
     // Verify MakoStore /tree, /search (FTS5), and /fork work live from chat
     app.on_submit_prompt("/tree");
     CHECK(last_assistant_text(app.state()).find("Session DAG") != std::string::npos);

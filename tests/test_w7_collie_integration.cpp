@@ -509,12 +509,17 @@ void test_remote_bang_uses_addressed_pane() {
     send("!cd sub", "pane-cd");
     CHECK(app.state().workspace_dir == wa.string());
 
-    auto rs2 = unix_request(sock, "GET", "/session/v1/snapshot", v1);
-    wh::Json snap2;
-    CHECK(wh::Json::try_parse(rs2.body, snap2));
-    for (const auto& p : snap2.get("panes").as_arr()) {
-        if (p.get("id").as_str() == other_pid) other_turn = p.get("turnId").as_str();
-    }
+    auto refresh_turn = [&]() {
+        auto rs2 = unix_request(sock, "GET", "/session/v1/snapshot", v1);
+        wh::Json snap2;
+        CHECK(wh::Json::try_parse(rs2.body, snap2));
+        other_turn.clear();
+        for (const auto& p : snap2.get("panes").as_arr()) {
+            if (p.get("id").as_str() == other_pid) other_turn = p.get("turnId").as_str();
+        }
+        CHECK(!other_turn.empty());
+    };
+    refresh_turn();
     send("!rm same.txt", "pane-rm");
     const bool asked = wait_until([&]() {
         app.on_poll_tick(app.state());
@@ -531,6 +536,42 @@ void test_remote_bang_uses_addressed_pane() {
     }));
     CHECK(std::filesystem::exists(wa / "same.txt"));
     CHECK(!std::filesystem::exists(wb / "same.txt"));
+
+    // A terminal receives raw shell text (no !). Even AUTO must wait for approval.
+    app.on_new_pane_with_kind("", "terminal");
+    other_pid = rt.active_pane_id();
+    refresh_turn();
+    app.state().input_buffer = "draft";
+    send("env rm same.txt", "terminal-deny");
+    const bool terminal_asked = wait_until([&]() {
+        app.on_poll_tick(app.state());
+        return app.state().approval.visible;
+    });
+    CHECK(terminal_asked);
+    CHECK(app.state().input_buffer == "draft");
+    CHECK(std::filesystem::exists(wa / "same.txt"));
+    if (terminal_asked) {
+        CHECK(app.state().approval.target == "env rm same.txt");
+        app.on_resolve_approval(0);
+        CHECK(wait_until([&]() {
+            app.on_poll_tick(app.state());
+            return !rt.is_turn_running() && !app.state().approval.visible;
+        }));
+        CHECK(std::filesystem::exists(wa / "same.txt"));
+    }
+    app.on_change_execution_mode(static_cast<int>(wh::AgentExecutionMode::Manual));
+    refresh_turn();
+    send("cd sub", "terminal-allow");
+    CHECK(wait_until([&]() {
+        app.on_poll_tick(app.state());
+        return app.state().approval.visible;
+    }));
+    CHECK(app.state().workspace_dir == wa.string());
+    app.on_resolve_approval(1);
+    CHECK(wait_until([&]() {
+        app.on_poll_tick(app.state());
+        return !rt.is_turn_running() && app.state().workspace_dir == (wa / "sub").string();
+    }));
 }
 
 // ============================================================================

@@ -429,9 +429,9 @@ void test_no_dead_cli_buttons_in_tui_frames() {
     const std::string demo_welcome = demo_app.render_plain_snapshot(120, 36);
     assert_clean_frame(demo_welcome, "demo welcome 120x36");
     CHECK(demo_welcome.find("[+ Terminal]")  != std::string::npos, "demo welcome keeps [+ Terminal]");
-    CHECK(demo_welcome.find("[+ Nova Pane]") != std::string::npos, "demo welcome keeps [+ Nova Pane]");
-    CHECK(demo_welcome.find("[+ Modelo]")    != std::string::npos, "demo welcome keeps [+ Modelo]");
-    CHECK(demo_welcome.find("[+ Novo]")      != std::string::npos, "demo sidebar keeps [+ Novo]");
+    CHECK(demo_welcome.find("[+ New Pane]") != std::string::npos, "demo welcome keeps [+ New Pane]");
+    CHECK(demo_welcome.find("[+ Model]")    != std::string::npos, "demo welcome keeps [+ Model]");
+    CHECK(demo_welcome.find("[+ New]")      != std::string::npos, "demo sidebar keeps [+ New]");
 
     // 6b. Live initial TUI screen (empty fresh workspace -> Welcome screen)
     ScopedTempDir td("live_initial");
@@ -457,8 +457,8 @@ void test_no_dead_cli_buttons_in_tui_frames() {
     assert_clean_frame(live_app.render_plain_snapshot(140, 40), "live initial 140x40");
     assert_clean_frame(live_app.render_plain_snapshot(40, 20),  "live initial 40x20");
     CHECK(live_120.find("[+ Terminal]")  != std::string::npos, "live initial renders [+ Terminal]");
-    CHECK(live_120.find("[+ Nova Pane]") != std::string::npos, "live initial renders [+ Nova Pane]");
-    CHECK(live_120.find("[+ Modelo]")    != std::string::npos, "live initial renders [+ Modelo]");
+    CHECK(live_120.find("[+ New Pane]") != std::string::npos, "live initial renders [+ New Pane]");
+    CHECK(live_120.find("[+ Model]")    != std::string::npos, "live initial renders [+ Model]");
     CHECK(live_120.find("[⚙ Setup]")     != std::string::npos, "live initial renders [⚙ Setup]");
     CHECK(live_120.find("[?]")           != std::string::npos, "live initial renders [?]");
 }
@@ -617,7 +617,6 @@ void test_h1_applied_diff_reject_reverts_and_partial_hunks() {
 void test_h7_tui_honors_configurable_max_tool_rounds() {
     std::cout << "[TEST 8] H7: TUI passes -1 (configurable max_tool_rounds, NOT hardcoded 6)...\n";
     ScopedTempDir td("h7_tui_rounds");
-    write_file_str(td.path / "probe.txt", "hello\n");
 
     // 8a. max_tool_rounds = 12 -> 8 consecutive tool calls + final reply MUST all succeed!
     {
@@ -640,9 +639,12 @@ void test_h7_tui_honors_configurable_max_tool_rounds() {
         wh::cli::LiveTuiRuntime rt(app, opts, cfg, pm, disc, spaces);
 
         auto mock = std::make_shared<wh::MockProvider>();
+        // Distinct reads exercise the round budget without triggering the identical-output guard.
         for (int i = 0; i < 8; ++i) {
+            const std::string name = "probe_" + std::to_string(i) + ".txt";
+            write_file_str(td.path / name, name + "\n");
             mock->enqueue_tool_calls(
-                {{"tc_r_" + std::to_string(i), "list_files", "{}"}},
+                {{"tc_r_" + std::to_string(i), "read_file", "{\"path\":\"" + name + "\"}"}},
                 "", "");
         }
         mock->enqueue_text("All 8 tool rounds completed cleanly!");

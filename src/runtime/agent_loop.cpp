@@ -564,6 +564,32 @@ bool is_parallel_read_only_tool(const std::string& name) {
            name == "lsp_symbols";
 }
 
+bool is_verification_shell_command(const std::string& raw_cmd) {
+    const std::string cmd = trim_ws_copy(raw_cmd);
+    if (cmd.empty()) return false;
+    std::string low;
+    low.reserve(cmd.size());
+    for (char c : cmd) low.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+    // Explicit shell test builtins
+    if (low.starts_with("test ") || low.starts_with("[ ")) return true;
+    // Standard test runners, linters, typecheckers, and verification targets across ecosystems
+    static constexpr const char* kVerifyTokens[] = {
+        "ctest", "pytest", "py.test", "unittest", "nosetests",
+        "jest", "vitest", "mocha", "ava ", "tap ", "playwright",
+        "cargo test", "cargo check", "cargo clippy",
+        "go test", "go vet",
+        "npm test", "npm run test", "pnpm test", "yarn test", "bun test",
+        "make test", "make check", "make -k test", "make -j", "ninja test",
+        "cmake --build", "phpunit", "rspec", "mix test", "dotnet test",
+        "mvn test", "gradle test", "./gradlew test", "bazel test",
+        "tests/test_", "./test_", "verify", "assert"
+    };
+    for (const char* tok : kVerifyTokens) {
+        if (low.find(tok) != std::string::npos) return true;
+    }
+    return false;
+}
+
 void record_supervisor_result(supervisor::SupervisorTurnEvent& event, const ToolCall& tc,
                               const ToolResult& tr, const FileDiff& diff, bool preview_edits) {
     auto& rec = event.tool_calls.emplace_back();
@@ -593,15 +619,15 @@ void record_supervisor_result(supervisor::SupervisorTurnEvent& event, const Tool
         // command_hint is only set on dispatch. L1 still inspects denied commands via raw_args.
         rec.command = tr.command_hint;
         rec.is_read = is_inspection_shell_command(rec.command);
-        // Successful inspections (e.g. cat tests/foo) cannot clear a failure or validate an edit.
-        const auto cmd = trim_ws_copy(rec.command);
-        rec.is_test = !cmd.empty() && (!rec.is_read || tr.exit_code != 0 || cmd == "true" ||
-                                      cmd.starts_with("test ") || cmd.starts_with("[ "));
+        // Only genuine test/verification commands can clear or validate an edit; any non-zero exit
+        // still records failure evidence so L5 catches claims of success after a failed command.
+        const bool is_verify = is_verification_shell_command(rec.command);
+        rec.is_test = is_verify || (tr.exit_code != 0 && !trim_ws_copy(rec.command).empty());
         if (rec.is_test) {
             evidence.has_test_run = true;
             ++evidence.tests_run_since_start;
             evidence.last_test_exit_code = tr.exit_code;
-            evidence.last_test_after_last_edit = true;
+            evidence.last_test_after_last_edit = (tr.exit_code == 0 && is_verify);
         }
     }
 }
@@ -1656,7 +1682,9 @@ AgentEngine::TurnResult AgentEngine::run_tool_rounds(const std::string& user_pro
             sp.verdict           = verdict_name(snap.verdict);
             sp.ok                = span_ok;
             sp.error             = span_error;
-            trace_exporter_.record_span(sp);
+            if (!trace_exporter_.record_span(sp) && cb.on_log) {
+                cb.on_log("[trace] warning: failed to write span to " + trace_exporter_.output_path());
+            }
         };
 
         if (cb.cancel_flag && cb.cancel_flag->load(std::memory_order_relaxed)) {

@@ -1402,8 +1402,8 @@ int main() {
         meta.session_id = "l6-rel-path-regression";
         meta.trajectory_id = "l6-rel-path-regression";
         meta.objective_text = "Interactive MAKO session in mako";
-        meta.workspace_root = "/home/pin/projects/mako";
-        meta.allowed_scope_paths.push_back("/home/pin/projects/mako");
+        meta.workspace_root = "/workspace/mako";
+        meta.allowed_scope_paths.push_back("/workspace/mako");
         f.begin_session(meta);
 
         SupervisorTurnEvent ev_ok;

@@ -25,8 +25,16 @@ jobs:
           else
             test "$?" -eq 1
           fi
-          git ls-files -z | xargs -0 file --mime-encoding |
-            awk '/: +binary$/ { print; failed = 1 } END { exit failed }'
+          # Ignore 0-byte marker files (e.g. docs/.nojekyll), which file(1) labels binary.
+          while IFS= read -r -d '' f; do
+            [ -s "$f" ] || continue
+            enc=$(file --mime-encoding -b -- "$f")
+            if [ "$enc" = "binary" ]; then
+              printf '%s: %s\n' "$f" "$enc"
+              failed=1
+            fi
+          done < <(git ls-files -z)
+          exit "${failed:-0}"
       - name: Install packaging test dependency
         run: python3 -m pip install jsonschema
       - run: make -j2 all

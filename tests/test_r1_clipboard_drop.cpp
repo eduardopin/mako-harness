@@ -82,7 +82,7 @@ void test_bracketed_paste_and_ctrl_v_decoder() {
 
     // 3. Multi-file drop inside bracketed paste with trailing keystroke preserved
     {
-        std::string payload = "'/home/pin/my file.png' '/tmp/a.cpp'";
+        std::string payload = "'/workspace/my file.png' '/tmp/a.cpp'";
         std::string stream = "\x1b[200~" + payload + "\x1b[201~x";
         size_t consumed = 0;
         InputEvent ev1 = Terminal::parse_input_bytes(stream.data(), stream.size(), consumed);
@@ -143,9 +143,9 @@ void test_bracketed_paste_and_ctrl_v_decoder() {
 void test_split_dropped_tokens() {
     // 1. Single-quoted POSIX paths with spaces
     {
-        auto toks = split_dropped_tokens("'/home/pin/my file.png' '/tmp/a.cpp'");
+        auto toks = split_dropped_tokens("'/workspace/my file.png' '/tmp/a.cpp'");
         CHECK(toks.size() == 2, "single-quoted multi-path yields 2 tokens");
-        CHECK(toks[0] == "/home/pin/my file.png", "single-quoted path 0 preserves space");
+        CHECK(toks[0] == "/workspace/my file.png", "single-quoted path 0 preserves space");
         CHECK(toks[1] == "/tmp/a.cpp", "single-quoted path 1 exact");
     }
 
@@ -158,9 +158,9 @@ void test_split_dropped_tokens() {
 
     // 3. Backslash-escaped POSIX paths
     {
-        auto toks = split_dropped_tokens("/home/pin/my\\ photo\\ \\(1\\).jpg /tmp/hello\\ world.cpp");
+        auto toks = split_dropped_tokens("/workspace/my\\ photo\\ \\(1\\).jpg /tmp/hello\\ world.cpp");
         CHECK(toks.size() == 2, "backslash-escaped paths yield 2 tokens");
-        CHECK(toks[0] == "/home/pin/my photo (1).jpg", "POSIX escaped spaces & parens decoded");
+        CHECK(toks[0] == "/workspace/my photo (1).jpg", "POSIX escaped spaces & parens decoded");
         CHECK(toks[1] == "/tmp/hello world.cpp", "second POSIX escaped path decoded");
     }
 
@@ -417,7 +417,7 @@ void test_tui_app_paste_ctrlv_chips_and_submit() {
 
     // 3. Render plain snapshot & verify removable chip bar right above prompt input
     std::string snap = app.render_plain_snapshot(120, 36);
-    CHECK(snap.find("Anexos:") != std::string::npos, "render_plain_snapshot displays 'Anexos:' chip bar");
+    CHECK(snap.find("Attach:") != std::string::npos, "render_plain_snapshot displays 'Attach:' chip bar");
     CHECK(snap.find("widget.cpp") != std::string::npos, "chip bar displays widget.cpp chip");
     CHECK(snap.find("clip.png") != std::string::npos, "chip bar displays clip.png chip");
     CHECK(snap.find("12KB") != std::string::npos, "chip bar displays 12KB size");

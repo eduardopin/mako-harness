@@ -255,7 +255,7 @@ int main() {
 
     // Default LeftBottom dock
     std::string plain_lb = tui.render_plain_snapshot(120, 36);
-    CHECK(plain_lb.find("PROJETOS") != std::string::npos);
+    CHECK(plain_lb.find("PROJECTS") != std::string::npos);
     CHECK(plain_lb.find("wh_e2e") != std::string::npos);
     CHECK(plain_lb.find("COCKPIT") != std::string::npos);
     CHECK(plain_lb.find("Collie") != std::string::npos);

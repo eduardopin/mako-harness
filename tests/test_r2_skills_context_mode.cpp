@@ -487,19 +487,21 @@ void test_repo_map_multilanguage_workspace() {
 }
 
 void test_repo_map_on_warp_harness_self() {
-    std::cout << "[TEST] Semantic repo map on /home/pin/projects/warp-harness itself...\n";
+    std::cout << "[TEST] Semantic repo map on this repository's headers...\n";
 
-    auto map = wh::build_compact_repo_map("/home/pin/projects/warp-harness", 80, 6000);
+    // Limit the scan to source files so out-of-tree CMake metadata cannot consume the budget.
+    const auto root = std::filesystem::absolute(__FILE__).parent_path().parent_path() / "include";
+    auto map = wh::build_compact_repo_map(root.string(), 80, 6000);
     CHECK(map.files_scanned >= 15);
     CHECK(map.symbols_extracted >= 80);
     CHECK(map.text.size() <= 6000);
     CHECK(map.est_tokens > 0 && map.est_tokens <= 1500);
-    CHECK(map.text.find("include/harness/") != std::string::npos);
+    CHECK(map.text.find("harness/") != std::string::npos);
     CHECK(map.text.find("namespace wh") != std::string::npos);
     CHECK(map.text.find(".git/") == std::string::npos);
 
     // Also test a very tight token cap (max_chars = 1200 -> <= 300 tokens)
-    auto tight = wh::build_compact_repo_map("/home/pin/projects/warp-harness", 80, 1200);
+    auto tight = wh::build_compact_repo_map(root.string(), 80, 1200);
     CHECK(tight.text.size() <= 1200);
     CHECK(tight.est_tokens <= 300);
     CHECK(!tight.text.empty());

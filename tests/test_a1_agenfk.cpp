@@ -81,7 +81,7 @@ void test_list_projects(MockHarness& mock) {
         "id": "ef5f9e00-b80d-4f9a-9a82-846479156f2d",
         "name": "agenfkplus",
         "description": "Dogfooding board",
-        "projectRoot": "/home/pin/projects/agenfk",
+        "projectRoot": "/workspace/agenfk",
         "verifyCommand": "npm run build && npm test",
         "flowId": "915627c2-cf90-4a9f-9942-16d586a5a710"
       },
@@ -89,7 +89,7 @@ void test_list_projects(MockHarness& mock) {
         "id": "87b84258-39d4-4b3b-98fc-db11cd2d5455",
         "name": "letsmeet",
         "description": "Meeting scheduler",
-        "projectRoot": "/home/pin/projects/letsmeet",
+        "projectRoot": "/workspace/letsmeet",
         "verifyCommand": "pnpm ci:local",
         "flowId": "8f5628d2-0c91-414c-8d7a-48ea81f51549"
       }
@@ -102,7 +102,7 @@ void test_list_projects(MockHarness& mock) {
     CHECK(projects[0].id == "ef5f9e00-b80d-4f9a-9a82-846479156f2d");
     CHECK(projects[0].name == "agenfkplus");
     CHECK(projects[0].description == "Dogfooding board");
-    CHECK(projects[0].project_root == "/home/pin/projects/agenfk");
+    CHECK(projects[0].project_root == "/workspace/agenfk");
     CHECK(projects[0].verify_command == "npm run build && npm test");
     CHECK(projects[0].flow_id == "915627c2-cf90-4a9f-9942-16d586a5a710");
     CHECK(projects[1].name == "letsmeet");
@@ -123,7 +123,7 @@ void test_list_projects(MockHarness& mock) {
           "id": "proj-wrapped-1",
           "name": "warp-harness",
           "description": "Local C++20 harness",
-          "project_root": "/home/pin/projects/warp-harness",
+          "project_root": "/workspace/warp-harness",
           "verify_command": "make test",
           "flow_id": "flow-default"
         }
@@ -133,7 +133,7 @@ void test_list_projects(MockHarness& mock) {
     CHECK(err.empty());
     CHECK(wrapped.size() == 1);
     CHECK(wrapped[0].id == "proj-wrapped-1");
-    CHECK(wrapped[0].project_root == "/home/pin/projects/warp-harness");
+    CHECK(wrapped[0].project_root == "/workspace/warp-harness");
     CHECK(wrapped[0].verify_command == "make test");
     CHECK(wrapped[0].flow_id == "flow-default");
 
@@ -175,10 +175,10 @@ void test_current_project(MockHarness& mock) {
     mock.next_result.stdout_data = "  ef5f9e00-b80d-4f9a-9a82-846479156f2d \r\n";
 
     std::string err;
-    const std::string pid = client.current_project("/home/pin/projects/agenfk", &err);
+    const std::string pid = client.current_project("/workspace/agenfk", &err);
     CHECK(err.empty());
     CHECK(pid == "ef5f9e00-b80d-4f9a-9a82-846479156f2d");
-    CHECK(mock.calls.back().cwd == "/home/pin/projects/agenfk");
+    CHECK(mock.calls.back().cwd == "/workspace/agenfk");
     CHECK(mock.calls.back().args.size() == 1);
     CHECK(mock.calls.back().args[0] == "current-project");
 
