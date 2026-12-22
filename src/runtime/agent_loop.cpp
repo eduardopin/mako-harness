@@ -579,7 +579,9 @@ bool is_verification_shell_command(const std::string& raw_cmd) {
         return slash == std::string::npos ? tok : tok.substr(slash + 1);
     };
 
-    // Split into shell segments on unquoted ;, &&, ||, |, \n so `cd dir && pytest` checks each command word.
+    // Split into shell segments on unquoted ;, &&, ||, |, \n.
+    // Reject commands containing unquoted `||` (e.g. `true || pytest` skips pytest; `pytest || true`
+    // masks failure) or pipes/trailing commands that can hide the test exit code (`pytest ; true`).
     std::vector<std::string> segments;
     std::string cur;
     char quote = 0;
@@ -594,15 +596,21 @@ bool is_verification_shell_command(const std::string& raw_cmd) {
             continue;
         }
         if (c == '\'' || c == '"') { quote = c; cur.push_back(c); continue; }
-        if (c == ';' || c == '\n' || c == '|' || (c == '&' && i + 1 < trimmed.size() && trimmed[i + 1] == '&')) {
+        if (c == '|') {
+            // Both `||` (short-circuit/masking) and `|` (POSIX /bin/sh returns rightmost status without pipefail)
+            // can hide a failed or skipped test command.
+            return false;
+        }
+        if (c == ';' || c == '\n' || (c == '&' && i + 1 < trimmed.size() && trimmed[i + 1] == '&')) {
             segments.push_back(cur);
             cur.clear();
-            if ((c == '|' && i + 1 < trimmed.size() && trimmed[i + 1] == '|') || c == '&') ++i;
+            if (c == '&') ++i;
             continue;
         }
         cur.push_back(c);
     }
     if (!cur.empty()) segments.push_back(cur);
+    if (segments.empty()) return false;
 
     auto segment_is_verify = [&](const std::string& seg) -> bool {
         // Tokenize preserving quoted chunks as single arguments (never promoting arg text to argv[0]).
@@ -723,10 +731,9 @@ bool is_verification_shell_command(const std::string& raw_cmd) {
         return false;
     };
 
-    for (const auto& seg : segments) {
-        if (segment_is_verify(seg)) return true;
-    }
-    return false;
+    // Only the final executed segment determines the shell exit code in `/bin/sh` (`cd dir && pytest` passes;
+    // `pytest ; true` does NOT).
+    return segment_is_verify(segments.back());
 }
 
 void record_supervisor_result(supervisor::SupervisorTurnEvent& event, const ToolCall& tc,
