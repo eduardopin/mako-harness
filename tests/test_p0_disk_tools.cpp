@@ -1853,11 +1853,13 @@ void test_council_supervisor_evidence() {
     // The same session must remember the stale result even on the next turn.
     mock->enqueue_text("The bug is fixed.");
     CHECK(eng.run_turn("Status?", cb).supervisor_verdict.signal_code == "l5.unverified_fix.no_post_edit_test");
-    // A non-verification shell command (e.g. `touch`) must NOT count as passing test evidence for L5.
+    // Non-verification shell commands (including ones whose arguments mention test words, like `echo pytest`
+    // or `touch verify.tmp`) must NOT count as passing test evidence for L5.
     mock->enqueue_tool_calls({{"write2", "write_file", R"({"path":"n.txt","content":"three"})"}});
-    mock->enqueue_tool_calls({shell_call("noop_touch", "touch marker.tmp")});
+    mock->enqueue_tool_calls({shell_call("noop_touch", "touch verify.tmp")});
+    mock->enqueue_tool_calls({shell_call("noop_echo", "echo pytest")});
     mock->enqueue_text(claim);
-    const auto non_verify = eng.run_turn("Touch and claim", cb);
+    const auto non_verify = eng.run_turn("Touch and echo pytest", cb);
     CHECK(!non_verify.last_test_passed_after_edit);
     CHECK(non_verify.supervisor_verdict.triggered_layer == wh::supervisor::SupervisorLayer::L5);
     CHECK(non_verify.supervisor_verdict.signal_code == "l5.hallucinated_test_pass.stale_test");

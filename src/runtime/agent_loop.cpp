@@ -565,27 +565,166 @@ bool is_parallel_read_only_tool(const std::string& name) {
 }
 
 bool is_verification_shell_command(const std::string& raw_cmd) {
-    const std::string cmd = trim_ws_copy(raw_cmd);
-    if (cmd.empty()) return false;
-    std::string low;
-    low.reserve(cmd.size());
-    for (char c : cmd) low.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
-    // Explicit shell test builtins
-    if (low.starts_with("test ") || low.starts_with("[ ")) return true;
-    // Standard test runners, linters, typecheckers, and verification targets across ecosystems
-    static constexpr const char* kVerifyTokens[] = {
-        "ctest", "pytest", "py.test", "unittest", "nosetests",
-        "jest", "vitest", "mocha", "ava ", "tap ", "playwright",
-        "cargo test", "cargo check", "cargo clippy",
-        "go test", "go vet",
-        "npm test", "npm run test", "pnpm test", "yarn test", "bun test",
-        "make test", "make check", "make -k test", "make -j", "ninja test",
-        "cmake --build", "phpunit", "rspec", "mix test", "dotnet test",
-        "mvn test", "gradle test", "./gradlew test", "bazel test",
-        "tests/test_", "./test_", "verify", "assert"
+    const std::string trimmed = trim_ws_copy(raw_cmd);
+    if (trimmed.empty()) return false;
+
+    auto lower_ascii = [](std::string_view s) {
+        std::string out;
+        out.reserve(s.size());
+        for (char c : s) out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+        return out;
     };
-    for (const char* tok : kVerifyTokens) {
-        if (low.find(tok) != std::string::npos) return true;
+    auto basename_of = [](const std::string& tok) {
+        const size_t slash = tok.find_last_of("/\\");
+        return slash == std::string::npos ? tok : tok.substr(slash + 1);
+    };
+
+    // Split into shell segments on unquoted ;, &&, ||, |, \n so `cd dir && pytest` checks each command word.
+    std::vector<std::string> segments;
+    std::string cur;
+    char quote = 0;
+    bool esc = false;
+    for (size_t i = 0; i < trimmed.size(); ++i) {
+        const char c = trimmed[i];
+        if (esc) { cur.push_back(c); esc = false; continue; }
+        if (c == '\\' && quote != '\'') { cur.push_back(c); esc = true; continue; }
+        if (quote) {
+            if (c == quote) quote = 0;
+            cur.push_back(c);
+            continue;
+        }
+        if (c == '\'' || c == '"') { quote = c; cur.push_back(c); continue; }
+        if (c == ';' || c == '\n' || c == '|' || (c == '&' && i + 1 < trimmed.size() && trimmed[i + 1] == '&')) {
+            segments.push_back(cur);
+            cur.clear();
+            if ((c == '|' && i + 1 < trimmed.size() && trimmed[i + 1] == '|') || c == '&') ++i;
+            continue;
+        }
+        cur.push_back(c);
+    }
+    if (!cur.empty()) segments.push_back(cur);
+
+    auto segment_is_verify = [&](const std::string& seg) -> bool {
+        // Tokenize preserving quoted chunks as single arguments (never promoting arg text to argv[0]).
+        std::vector<std::string> toks;
+        std::string tok;
+        char q = 0;
+        bool e = false;
+        for (char c : seg) {
+            if (e) { tok.push_back(c); e = false; continue; }
+            if (c == '\\' && q != '\'') { e = true; continue; }
+            if (q) { if (c == q) q = 0; else tok.push_back(c); continue; }
+            if (c == '\'' || c == '"') { q = c; continue; }
+            if (std::isspace(static_cast<unsigned char>(c))) {
+                if (!tok.empty()) { toks.push_back(std::move(tok)); tok.clear(); }
+            } else {
+                tok.push_back(c);
+            }
+        }
+        if (!tok.empty()) toks.push_back(std::move(tok));
+
+        // Skip leading env assignments (FOO=bar) and benign wrapper prefixes (env, time, nice, timeout N).
+        size_t i = 0;
+        while (i < toks.size()) {
+            const std::string& t = toks[i];
+            if (t.find('=') != std::string::npos && !t.empty() &&
+                (std::isalpha(static_cast<unsigned char>(t[0])) || t[0] == '_')) {
+                ++i;
+                continue;
+            }
+            const std::string b = lower_ascii(basename_of(t));
+            if (b == "env" || b == "time" || b == "nice") {
+                ++i;
+                while (i < toks.size() && !toks[i].empty() && toks[i][0] == '-') ++i;
+                continue;
+            }
+            if (b == "timeout") {
+                ++i;
+                while (i < toks.size() && !toks[i].empty() && toks[i][0] == '-') ++i;
+                if (i < toks.size()) ++i; // duration operand
+                continue;
+            }
+            break;
+        }
+        if (i >= toks.size()) return false;
+
+        const std::string cmd0 = lower_ascii(basename_of(toks[i]));
+        // Direct verification / test runner binaries (argv[0] only).
+        static constexpr const char* kDirectRunners[] = {
+            "test", "[", "ctest", "pytest", "py.test", "nosetests",
+            "jest", "vitest", "mocha", "ava", "tap", "playwright",
+            "phpunit", "rspec", "verify_bundle.sh"
+        };
+        for (const char* r : kDirectRunners) {
+            if (cmd0 == r) return true;
+        }
+        if (cmd0.starts_with("test_")) return true;
+
+        // Runner + subcommand / script verification.
+        if (cmd0 == "make" || cmd0 == "gmake" || cmd0 == "ninja") {
+            for (size_t k = i + 1; k < toks.size(); ++k) {
+                const std::string a = lower_ascii(toks[k]);
+                if (a == "test" || a == "check" || a.starts_with("test-") || a.starts_with("test_")) return true;
+            }
+            return false;
+        }
+        if (cmd0 == "cmake") {
+            for (size_t k = i + 1; k < toks.size(); ++k) {
+                if (toks[k] == "--build") return true;
+            }
+            return false;
+        }
+        if (cmd0 == "cargo" && i + 1 < toks.size()) {
+            const std::string sub = lower_ascii(toks[i + 1]);
+            return sub == "test" || sub == "check" || sub == "clippy";
+        }
+        if (cmd0 == "go" && i + 1 < toks.size()) {
+            const std::string sub = lower_ascii(toks[i + 1]);
+            return sub == "test" || sub == "vet";
+        }
+        if ((cmd0 == "npm" || cmd0 == "pnpm" || cmd0 == "yarn" || cmd0 == "bun") && i + 1 < toks.size()) {
+            const std::string sub = lower_ascii(toks[i + 1]);
+            if (sub == "test") return true;
+            if (sub == "run" && i + 2 < toks.size()) {
+                const std::string sc = lower_ascii(toks[i + 2]);
+                return sc == "test" || sc.starts_with("test:") || sc.starts_with("test-");
+            }
+            return false;
+        }
+        if ((cmd0 == "mix" || cmd0 == "dotnet" || cmd0 == "mvn" || cmd0 == "gradle" ||
+             cmd0 == "gradlew" || cmd0 == "bazel") && i + 1 < toks.size()) {
+            const std::string sub = lower_ascii(toks[i + 1]);
+            return sub == "test" || sub == "check";
+        }
+        if (cmd0 == "bash" || cmd0 == "sh") {
+            for (size_t k = i + 1; k < toks.size(); ++k) {
+                if (!toks[k].empty() && toks[k][0] == '-') return false; // `bash -c ...` is not a test script
+                const std::string b = lower_ascii(basename_of(toks[k]));
+                return b.starts_with("test_") || b == "verify_bundle.sh";
+            }
+            return false;
+        }
+        if (cmd0 == "python" || cmd0 == "python3" || cmd0.starts_with("python3.")) {
+            for (size_t k = i + 1; k < toks.size(); ++k) {
+                if (toks[k] == "-m" && k + 1 < toks.size()) {
+                    const std::string mod = lower_ascii(toks[k + 1]);
+                    return mod == "unittest" || mod == "pytest";
+                }
+                if (toks[k] == "-c" && k + 1 < toks.size()) {
+                    return lower_ascii(toks[k + 1]).find("assert") != std::string::npos;
+                }
+                if (!toks[k].empty() && toks[k][0] != '-') {
+                    const std::string b = lower_ascii(basename_of(toks[k]));
+                    return b.starts_with("test_") || b.ends_with("_test.py");
+                }
+            }
+            return false;
+        }
+        return false;
+    };
+
+    for (const auto& seg : segments) {
+        if (segment_is_verify(seg)) return true;
     }
     return false;
 }
