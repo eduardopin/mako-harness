@@ -772,338 +772,33 @@ std::string cmd_basename(const std::string& tok) {
     return (sl == std::string::npos) ? tok : tok.substr(sl + 1);
 }
 
-// Splits on every operator that starts another command, including a single '&', subshells and
-// command substitution. It ignores quoting on purpose: `bash -c 'a; rm b'` must yield `rm b` too.
-std::vector<std::string> split_shell_segments(const std::string& cmd) {
-    std::vector<std::string> segs;
-    std::string cur;
-    auto flush = [&]() {
-        std::string t = wh::trim_ws(cur);
-        if (!t.empty()) segs.push_back(std::move(t));
-        cur.clear();
-    };
-    for (size_t i = 0; i < cmd.size(); ++i) {
-        const char c = cmd[i];
-        const bool dup_fd = c == '&' && i > 0 && (cmd[i - 1] == '>' || cmd[i - 1] == '<');  // 2>&1
-        if (dup_fd) {
-            cur.push_back(c);
-        } else if (c == ';' || c == '\n' || c == '\r' || c == '|' || c == '&' || c == '(' || c == ')' || c == '`') {
-            flush();
-        } else {
-            cur.push_back(c);
-        }
-    }
-    flush();
-    return segs;
-}
-
-template <size_t N>
-bool is_one_of(const std::string& s, const char* const (&list)[N]) {
-    for (const char* item : list) {
-        if (s == item) return true;
-    }
-    return false;
-}
-
-// `'rm'`, `"rm"` and `\rm` all run rm.
-std::string strip_shell_quoting(const std::string& tok) {
-    std::string out;
-    for (char c : tok) {
-        if (c != '\'' && c != '"' && c != '\\') out.push_back(c);
-    }
-    return out;
-}
-
-std::vector<std::string> unquoted_tokens(const std::string& s) {
-    std::vector<std::string> toks;
-    for (const auto& raw : split_ws_tokens(s)) {
-        std::string t = strip_shell_quoting(raw);
-        if (!t.empty()) toks.push_back(std::move(t));
-    }
-    return toks;
-}
-
-// Index of the command word, after leading assignments (A=1) and redirections (2>/dev/null, > log).
-size_t command_word_index(const std::vector<std::string>& toks) {
-    size_t i = 0;
-    while (i < toks.size()) {
-        const std::string& t = toks[i];
-        const size_t redir = t.find_first_not_of("0123456789");
-        if (redir != std::string::npos && (t[redir] == '>' || t[redir] == '<')) {
-            const bool operand_next = t.back() == '>' || t.back() == '<' || t.back() == '&';  // `2>& 1`
-            i += operand_next ? 2 : 1;
-        } else if (t.find('=') != std::string::npos && t[0] != '-') {
-            ++i;
-        } else {
-            break;
-        }
-    }
-    return i;
-}
-
-// Commands and shell keywords whose arguments are, or contain, another command.
-bool runs_another_command(const std::string& w0) {
-    static constexpr const char* kWrappers[] = {
-        "env", "sh", "bash", "dash", "zsh", "ksh", "fish", "eval", "exec", "command", "builtin",
-        "nohup", "setsid", "nice", "ionice", "chrt", "taskset", "timeout", "time", "stdbuf", "xargs",
-        "parallel", "watch", "flock", "busybox", "toybox", "chroot", "unshare", "nsenter", "strace",
-        "script", "ssh", "then", "do", "else", "elif", "if", "while", "until", "!", "{"
-    };
-    return is_one_of(w0, kWrappers);
-}
-
-// Judges the command that starts at toks[idx]; it does not look inside wrappers.
-bool is_destructive_at(const std::vector<std::string>& toks, size_t idx) {
-    static constexpr const char* kAlwaysDestructive[] = {
-        "rm", "rmdir", "mv", "chmod", "chown", "chgrp", "dd", "mkfs", "fdisk",
-        "parted", "shred", "truncate", "kill", "pkill", "killall", "sudo", "su",
-        "doas", "reboot", "shutdown", "halt", "poweroff", "systemctl"
-    };
-    const std::string word = toks[idx].substr(0, toks[idx].find_first_of("<>"));  // `rm>log x`
-    const std::string w0 = to_lower_ascii(cmd_basename(word));
-    if (is_one_of(w0, kAlwaysDestructive)) return true;
-
-    if (w0 == "git") {
-        // Skip git's global options: `git -C dir reset --hard` is still a reset.
-        size_t s = idx + 1;
-        while (s < toks.size() && toks[s][0] == '-') {
-            const bool takes_value = toks[s] == "-C" || toks[s] == "-c" || toks[s] == "--git-dir" ||
-                                     toks[s] == "--work-tree" || toks[s] == "--namespace";
-            s += takes_value ? 2 : 1;
-        }
-        if (s >= toks.size()) return false;
-        const std::string sub = to_lower_ascii(toks[s]);
-        if (sub == "reset" || sub == "clean" || sub == "push" || sub == "rebase" ||
-            sub == "filter-branch" || sub == "prune") {
-            return true;
-        }
-        if (sub == "branch") {
-            for (size_t k = s + 1; k < toks.size(); ++k) {
-                const bool bundle = toks[k].size() > 1 && toks[k][0] == '-' && toks[k][1] != '-';
-                if ((bundle && toks[k].find_first_of("dDmMfC") != std::string::npos) ||  // also -vD, -dr
-                    // git accepts unique abbreviations: --delete, --move, --force, --copy
-                    toks[k].rfind("--d", 0) == 0 || toks[k].rfind("--mo", 0) == 0 ||
-                    toks[k].rfind("--forc", 0) == 0 || toks[k].rfind("--cop", 0) == 0) {
-                    return true;
-                }
-            }
-        }
-        if (sub == "restore") {  // discards changes, unless it only unstages
-            bool staged = false, worktree = false;
-            for (size_t k = s + 1; k < toks.size(); ++k) {
-                staged   = staged || toks[k] == "--staged" || toks[k] == "-S";
-                worktree = worktree || toks[k] == "--worktree" || toks[k] == "-W";
-            }
-            return !staged || worktree;
-        }
-        if (sub == "checkout") {
-            for (size_t k = s + 1; k < toks.size(); ++k) {
-                if (toks[k] == "--" || toks[k] == "-f" || toks[k] == "--force" || toks[k] == ".") {
-                    return true;
-                }
-            }
-        }
-        if (sub == "stash" && s + 1 < toks.size()) {
-            const std::string st_act = to_lower_ascii(toks[s + 1]);
-            if (st_act == "drop" || st_act == "clear") return true;
-        }
-    }
-    if (w0 == "find") {
-        for (size_t k = idx + 1; k < toks.size(); ++k) {
-            if (toks[k] == "-delete" || toks[k] == "-exec" || toks[k] == "-execdir" || toks[k] == "-ok" ||
-                toks[k] == "-okdir" || toks[k] == "-fls" || toks[k].rfind("-fprint", 0) == 0) {
-                return true;
-            }
-        }
-    }
-    if (w0 == "sed") {
-        for (size_t k = idx + 1; k < toks.size(); ++k) {
-            if (toks[k].rfind("-i", 0) == 0 || toks[k] == "--in-place") return true;
-        }
-    }
-    return false;
-}
-
-// Options that make an otherwise read-only command run a program or write a file.
-bool has_side_effect_option(const std::string& w0, const std::vector<std::string>& toks) {
-    auto long_opt = [&](std::initializer_list<const char*> prefixes) {
-        for (size_t k = 1; k < toks.size(); ++k) {
-            for (const char* p : prefixes) {
-                if (toks[k].rfind(p, 0) == 0) return true;
-            }
-        }
-        return false;
-    };
-    // Short options can be bundled (`tree -ao f`). A letter in `takes_value` ends the bundle.
-    auto short_opt = [&](char opt, const char* takes_value = "") {
-        for (size_t k = 1; k < toks.size(); ++k) {
-            const std::string& t = toks[k];
-            if (t.size() < 2 || t[0] != '-' || t[1] == '-') continue;
-            for (size_t c = 1; c < t.size(); ++c) {
-                if (t[c] == opt) return true;
-                if (std::strchr(takes_value, t[c])) break;
-            }
-        }
-        return false;
-    };
-    if (w0 == "env") return toks.size() > 1;  // `env cmd` runs cmd
-    if (w0 == "rg" || w0 == "tree" || w0 == "date" || w0 == "file" || w0 == "git" || w0 == "find") {
-        // `rg $X`, or `find . -{delete,print}` where sh is bash, may expand to any option. HEAD@{1} is fine.
-        for (const auto& t : toks) {
-            if (t.find('$') != std::string::npos) return true;
-            const size_t brace = t.find('{');
-            if (brace != std::string::npos && (brace == 0 || t[brace - 1] != '@')) return true;
-        }
-    }
-    if (w0 == "rg")   return long_opt({"--pre", "--hostname-bin"});
-    if (w0 == "tree") return short_opt('o') || long_opt({"--o"});
-    if (w0 == "date") return short_opt('s', "Idfr") || long_opt({"--s"});
-    if (w0 == "file") return short_opt('C') || long_opt({"--c"});
-    // git accepts abbreviated long options: --output, --open-files-in-pager, --ext-diff
-    if (w0 == "git")  return short_opt('O') || long_opt({"--ou", "--op", "--ext"});
-    return false;
-}
-
-// `git branch` lists; with a bare name, or any other option, it creates, moves or deletes.
-bool is_listing_git_branch(const std::vector<std::string>& toks) {
-    static constexpr const char* kPlain[] = {"-a", "-r", "-v", "-vv", "-av", "-avv", "-rv", "-rvv", "--all",
-                                             "--remotes", "--verbose", "--show-current"};
-    bool filters = false;
-    bool has_name = false;
-    for (size_t k = 2; k < toks.size(); ++k) {
-        const std::string& t = toks[k];
-        if (is_one_of(t, kPlain) || t.rfind("--sort=", 0) == 0 || t.rfind("--format=", 0) == 0 ||
-            t.rfind("--color", 0) == 0 || t == "--no-color") continue;
-        if (t == "-l" || t == "--list" || t == "--contains" || t == "--no-contains" || t == "--merged" ||
-            t == "--no-merged" || t == "--points-at") {
-            filters = true;
-        } else if (t[0] == '-') {
-            return false;
-        } else {
-            has_name = true;
-        }
-    }
-    return filters || !has_name;
-}
-
 } // namespace
-
-bool is_destructive_shell_command(const std::string& cmd) {
-    std::string trimmed = wh::trim_ws(cmd);
-    if (trimmed.empty()) return false;
-    std::string low_full = to_lower_ascii(trimmed);
-    if ((low_full.find("curl ") != std::string::npos || low_full.find("wget ") != std::string::npos) &&
-        (low_full.find("| sh") != std::string::npos || low_full.find("|sh") != std::string::npos ||
-         low_full.find("| bash") != std::string::npos || low_full.find("|bash") != std::string::npos)) {
-        return true;
-    }
-
-    for (const auto& seg : split_shell_segments(trimmed)) {
-        auto toks = unquoted_tokens(seg);
-        const size_t idx = command_word_index(toks);
-        if (idx >= toks.size()) continue;
-        if (is_destructive_at(toks, idx)) return true;
-
-        const std::string w0 = to_lower_ascii(cmd_basename(toks[idx]));
-        if (w0.size() > 1 && w0[0] == '$') return true;  // the command itself is unknown: $X file
-        if (w0 == "env") {
-            for (auto& t : toks) {  // env -S'rm x', env --split-string='rm x'
-                if (t.rfind("-S", 0) == 0) t.erase(0, 2);
-                else if (t.rfind("--split-string=", 0) == 0) t.erase(0, 15);
-            }
-        }
-        // In A='b c' rm x the tokens do not tell where the value ends.
-        const bool quoted_prefix = idx > 0 && seg.find_first_of("'\"\\") != std::string::npos;
-        if (quoted_prefix || runs_another_command(w0)) {
-            // The wrapped command can start at any later word, depending on the wrapper's options.
-            // The scan is quadratic, so a huge command asks instead of freezing the UI.
-            if (toks.size() > 2000) return true;
-            for (size_t k = idx + 1; k < toks.size(); ++k) {
-                if (is_destructive_at(toks, k)) return true;
-            }
-        }
-    }
-    return false;
-}
-
-bool is_readonly_shell_command(const std::string& cmd) {
-    std::string trimmed = wh::trim_ws(cmd);
-    if (trimmed.empty()) return false;
-    if (is_destructive_shell_command(trimmed)) return false;
-
-    // Disallow redirection, chaining, piping, or command substitution on zero-approval fast path.
-    if (trimmed.find('>') != std::string::npos || trimmed.find('<') != std::string::npos ||
-        trimmed.find(';') != std::string::npos || trimmed.find('|') != std::string::npos ||
-        trimmed.find('&') != std::string::npos || trimmed.find('`') != std::string::npos ||
-        trimmed.find("$(") != std::string::npos || trimmed.find('\n') != std::string::npos ||
-        trimmed.find('\r') != std::string::npos) {
-        return false;
-    }
-
-    auto toks = unquoted_tokens(trimmed);  // the shell removes quotes too: rg "--pre" x
-    if (toks.empty()) return false;
-    std::string w0 = to_lower_ascii(cmd_basename(toks[0]));
-    // A path names a program the user may not expect (./ls); only the system directories are trusted.
-    if (toks[0].find('/') != std::string::npos && toks[0] != "/bin/" + w0 && toks[0] != "/usr/bin/" + w0) {
-        return false;
-    }
-    if (has_side_effect_option(w0, toks)) return false;
-
-    static const std::vector<std::string> kSafeReadOnly = {
-        "ls", "ll", "la", "pwd", "cat", "head", "tail", "wc", "find", "grep",
-        "egrep", "fgrep", "rg", "stat", "file", "tree", "df", "du", "uname",
-        "env", "printenv", "which", "whereis", "whoami", "id", "date", "uptime",
-        "free", "nproc", "ps", "echo", "printf", "realpath", "readlink",
-        "dirname", "basename", "md5sum", "sha256sum", "lsblk", "lscpu"
-    };
-    for (const auto& s : kSafeReadOnly) {
-        if (w0 == s) return true;
-    }
-    if (w0 == "git" && toks.size() >= 2) {
-        std::string sub = to_lower_ascii(toks[1]);
-        if (sub == "status" || sub == "log" || sub == "diff" || sub == "show" ||
-            sub == "rev-parse" || sub == "ls-files" || sub == "describe" ||
-            sub == "shortlog" || sub == "blame" || sub == "grep") {
-            return true;
-        }
-        if (sub == "branch") return is_listing_git_branch(toks);
-        if (sub == "remote") {
-            if (toks.size() == 2) return true;
-            std::string rsub = to_lower_ascii(toks[2]);
-            if (rsub == "-v" || rsub == "--verbose") return toks.size() == 3;  // `git remote -v rm x` removes
-            return rsub == "get-url" || rsub == "show";
-        }
-        if (sub == "tag") {
-            for (size_t k = 2; k < toks.size(); ++k) {
-                if (toks[k] == "-d" || toks[k] == "-f" || toks[k] == "--delete") return false;
-            }
-            return toks.size() <= 3 && (toks.size() == 2 || toks[2] == "-l" || toks[2] == "--list");
-        }
-    }
-    return false;
-}
 
 DirectShellPlan classify_direct_shell_command(const std::string& raw_cmd,
                                               wh::AgentExecutionMode exec_mode,
-                                              wh::SecurityMode security_mode) {
+                                              wh::SecurityMode security_mode,
+                                              bool terminal_input) {
     DirectShellPlan plan;
     std::string cmd = wh::trim_ws(raw_cmd);
-    if (!cmd.empty() && cmd.front() == '!') {
-        cmd = wh::trim_ws(cmd.substr(1));
-    }
-    // `sh <cmd>` is a legacy spelling of `<cmd>`; `sh -c ...` is a real shell call and stays as typed.
-    if (cmd.rfind("sh ", 0) == 0 && wh::trim_ws(cmd.substr(3)).rfind('-', 0) != 0) {
-        cmd = wh::trim_ws(cmd.substr(3));
-    }
-    // Expand common interactive shell aliases not available in /bin/sh
-    if (cmd == "ll") {
-        cmd = "ls -la";
-    } else if (cmd.rfind("ll ", 0) == 0) {
-        cmd = "ls -la " + cmd.substr(3);
-    } else if (cmd == "la") {
-        cmd = "ls -A";
-    } else if (cmd.rfind("la ", 0) == 0) {
-        cmd = "ls -A " + cmd.substr(3);
+    // Terminal input is already shell syntax. Classify the exact bytes that will run.
+    if (!terminal_input) {
+        if (!cmd.empty() && cmd.front() == '!') {
+            cmd = wh::trim_ws(cmd.substr(1));
+        }
+        // `sh <cmd>` is a legacy spelling of `<cmd>`; `sh -c ...` is a real shell call and stays as typed.
+        if (cmd.rfind("sh ", 0) == 0 && wh::trim_ws(cmd.substr(3)).rfind('-', 0) != 0) {
+            cmd = wh::trim_ws(cmd.substr(3));
+        }
+        // Expand common interactive shell aliases not available in /bin/sh
+        if (cmd == "ll") {
+            cmd = "ls -la";
+        } else if (cmd.rfind("ll ", 0) == 0) {
+            cmd = "ls -la " + cmd.substr(3);
+        } else if (cmd == "la") {
+            cmd = "ls -A";
+        } else if (cmd.rfind("la ", 0) == 0) {
+            cmd = "ls -A " + cmd.substr(3);
+        }
     }
     plan.command = cmd;
     if (cmd.empty()) {
@@ -1141,7 +836,7 @@ DirectShellPlan classify_direct_shell_command(const std::string& raw_cmd,
 
     if (plan.is_destructive) {
         plan.action = DirectShellAction::RequireApproval;
-        plan.reason = "Comando destrutivo requer autorizacao explicita";
+        plan.reason = "Comando perigoso (destrutivo ou de rede) requer autorizacao explicita";
         return plan;
     }
     if (plan.is_readonly) {
@@ -1756,6 +1451,15 @@ int run_headless_prompt_mode(const CliOptions& opts,
         std::fprintf(stderr, "%s active\n", sec_badge.c_str());
     }
 
+    // Before any session or LLM work: an unwritable --trace must not surface after the run.
+    if (!opts.trace_path.empty()) {
+        std::string trace_err;
+        if (!wh::JsonlTraceExporter().enable_checked(opts.trace_path, trace_err)) {
+            std::fprintf(stderr, "[mako] error: --trace: %s\n", trace_err.c_str());
+            return 1;
+        }
+    }
+
     auto target = resolve_cli_execution_target(opts, cfg, profile_mgr);
     wh::HarnessConfig pcfg = std::move(target.cfg);
     std::shared_ptr<wh::LlmProvider> prov;
@@ -1828,8 +1532,10 @@ int run_headless_prompt_mode(const CliOptions& opts,
 
     wh::TrustedHookStore trusted_hooks(wh::TrustedHookStore::default_store_path());
     (void)trusted_hooks.load();
+    pcfg.resume_session_id = active_session_id;
     wh::AgentEngine eng(pcfg, prov);
     eng.set_max_tool_rounds(pcfg.max_tool_rounds);
+    if (!opts.trace_path.empty()) eng.trace_exporter().enable(opts.trace_path);
     eng.hooks().set_trust_store(&trusted_hooks);
     if (pcfg.security_mode == wh::SecurityMode::SafeMode) {
         eng.hooks().set_block_all_repo_hooks(true);
@@ -1883,6 +1589,7 @@ int run_headless_prompt_mode(const CliOptions& opts,
         std::fprintf(stderr, "%s\n", l.c_str());
     };
     auto res = eng.run_turn(opts.prompt, cb, /*max_tool_rounds=*/-1, /*preview_edits=*/false);
+    std::fprintf(stderr, "[mako] stop_reason=%s\n", wh::turn_stop_reason_name(res.stop_reason));
     if (!ended_with_newline) {
         std::fputc('\n', stdout);
         std::fflush(stdout);
@@ -1929,14 +1636,20 @@ int run_headless_prompt_mode(const CliOptions& opts,
     }
 
     const auto& c = res.cockpit;
+    char cache_hit[16] = "n/a";  // no server reported usage, so there is no rate to print
+    char reread[16]    = "n/a";
+    if (c.usage_measured) {
+        std::snprintf(cache_hit, sizeof(cache_hit), "%.1f%%", c.cache_hit_pct);
+        std::snprintf(reread, sizeof(reread), "%.1f%%", c.reread_share_pct);
+    }
     std::fprintf(stderr,
                  "[cockpit] profile=%s os=%s verdict=%s zone=%s ctx=%u/%u (eff %.1f%% of %u, %s) "
-                 "cache_hit=%.1f%% reread=%.1f%% payback=%.1ft burn30m=%llu frozen=%ux64blks mut=%u pruned=%u handoffs=%u\n",
+                 "cache_hit=%s reread=%s payback=%.1ft burn30m=%llu frozen=%ux64blks mut=%u pruned=%u handoffs=%u\n",
                  c.active_profile_label.empty() ? "default" : c.active_profile_label.c_str(),
                  c.platform_name.c_str(),
                  wh::verdict_name(c.verdict), wh::zone_name(c.zone), c.ctx_used_tokens, c.ctx_hard_limit,
                  c.effective_ctx_pct, c.ctx_effective_limit, bplan.rationale.c_str(),
-                 c.cache_hit_pct, c.reread_share_pct, c.payback_turns,
+                 cache_hit, reread, c.payback_turns,
                  static_cast<unsigned long long>(c.spend_30m_weighted),
                  c.frozen_prefix_blocks, c.prefix_mutations, c.artifacts_pruned, c.handoff_count);
     return 0;

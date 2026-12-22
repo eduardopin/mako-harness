@@ -25,11 +25,12 @@ std::string shell_command_template(std::string_view cmd);
 
 class LoopGuard {
 public:
-    static constexpr uint32_t kNoopStrikes          = 2;
-    static constexpr uint32_t kTemplateWarnStrikes  = 6;
-    static constexpr uint32_t kTemplateForceStrikes = 10;
-    static constexpr uint32_t kReadonlyWarnRounds   = 12;
-    static constexpr uint32_t kReadonlyForceRounds  = 16;
+    static constexpr uint32_t kNoopStrikes           = 2;
+    static constexpr uint32_t kIdenticalForceStrikes = 4;
+    static constexpr uint32_t kTemplateWarnStrikes   = 6;
+    static constexpr uint32_t kTemplateForceStrikes  = 10;
+    static constexpr uint32_t kReadonlyWarnRounds    = 12;
+    static constexpr uint32_t kReadonlyForceRounds   = 16;
 
     struct RoundVerdict {
         std::string warning;              // non-empty => append to the round's last tool output
@@ -40,9 +41,10 @@ public:
     // parallel batch of similar greps is a single strike.
     RoundVerdict observe_round(const std::vector<ToolCall>& calls);
 
-    // Call with each raw tool result. Returns a note from the 2nd identical (tool, args, output)
-    // with no other state-changing call in between; empty otherwise.
+    // Feed raw results in call order, before adding any warnings or pruning the output.
+    // The no-op note starts at strike 2. Check the exact cutoff after the whole batch.
     std::string observe_result(const ToolCall& call, const std::string& output, int exit_code);
+    bool identical_wrapup() const { return identical_rounds_ >= kIdenticalForceStrikes; }
 
     uint32_t consecutive_same_template() const { return consecutive_same_template_; }
     uint32_t consecutive_readonly_rounds() const { return consecutive_readonly_rounds_; }
@@ -52,6 +54,9 @@ private:
     uint32_t                        consecutive_same_template_   = 0;
     uint32_t                        consecutive_readonly_rounds_ = 0;
     std::map<std::string, uint32_t> seen_results_; // since the last state-changing call
+    std::string                     last_results_, round_results_;
+    size_t                          results_pending_ = 0;
+    uint32_t                        identical_rounds_ = 0;
 };
 
 } // namespace wh

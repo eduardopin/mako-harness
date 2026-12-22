@@ -370,7 +370,10 @@ void CockpitEngine::record_turn_usage(const UsageStats& u, int64_t now_ms, uint3
     std::lock_guard<std::mutex> lk(mu_);
     int64_t ts = (now_ms > 0) ? now_ms : current_now_ms_locked();
 
-    const uint32_t cached = std::min(u.cached_tokens, u.prompt_tokens);
+    // An estimate never claims a cache hit, whatever the caller filled in.
+    const bool measured = u.measured && (u.prompt_tokens > 0 || u.completion_tokens > 0);
+    const uint32_t cached = measured ? std::min(u.cached_tokens, u.prompt_tokens) : 0u;
+    snap_.usage_measured  = snap_.usage_measured || measured;
     const uint32_t reread = u.prompt_tokens - cached;
 
     snap_.total_input_tokens  += static_cast<uint64_t>(u.prompt_tokens);
@@ -383,7 +386,7 @@ void CockpitEngine::record_turn_usage(const UsageStats& u, int64_t now_ms, uint3
         snap_.cache_hit_pct = static_cast<float>(
             100.0 * static_cast<double>(snap_.total_cached_tokens) / static_cast<double>(denom));
     } else {
-        snap_.cache_hit_pct = 100.0f;
+        snap_.cache_hit_pct = 0.0f;
     }
 
     if (u.decode_tok_s > 0.0f)  snap_.decode_tok_s  = u.decode_tok_s;

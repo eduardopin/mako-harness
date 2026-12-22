@@ -92,10 +92,10 @@ void render_left_sidebar(Screen& scr, const WorkbenchState& st, const WorkbenchL
     Rgb bfg = focused ? t.border_focus : t.border;
     Rgb tfg = focused ? t.fg_bright : t.cyan;
 
-    std::string title = focused ? "● PROJETOS" : "PROJETOS";
+    std::string title = focused ? "● PROJECTS" : "PROJECTS";
     scr.draw_box(r.x, r.y, r.w, r.h, title, bfg, tfg, t.bg_sidebar, true);
     if (!L.left_new_project_btn.empty()) {
-        const char* np_lbl = (L.left_new_project_btn.w >= 8) ? "[+ Novo]" : "[+]";
+        const char* np_lbl = (L.left_new_project_btn.w >= 7) ? "[+ New]" : "[+]";
         Rgb nbg = st.project_modal_visible ? t.bg_selection : t.bg_sidebar;
         scr.draw_text(L.left_new_project_btn.x, L.left_new_project_btn.y, L.left_new_project_btn.w,
                       np_lbl, t.green, nbg, true);
@@ -210,7 +210,7 @@ void render_left_sidebar(Screen& scr, const WorkbenchState& st, const WorkbenchL
         }
     }
 
-    // 1b. 1-Click Quick-Pane Bar inside PROJETOS: +Term +Agente +Modelo
+    // 1b. 1-Click Quick-Pane Bar inside PROJECTS: +Term +Agent +Model
     if (!L.quick_pane_bar.empty()) {
         const Rect& qb = L.quick_pane_bar;
         scr.fill_rect(qb.x, qb.y, qb.w, 1, t.bg_sidebar, t.fg_dim);
@@ -347,11 +347,11 @@ void render_left_sidebar(Screen& scr, const WorkbenchState& st, const WorkbenchL
                 }
             }
         } else if (tab == 2) {
-            // Checkpoints: Row 0 = clickable [+ Novo Checkpoint], Rows 1..N = newest-first list
+            // Checkpoints: Row 0 = clickable [+ New Checkpoint], Rows 1..N = newest-first list
             bool new_sel = (st.selected_ckpt_idx == 0 && st.focused_pane == 0 && st.sidebar_focus_section == 1);
             Rgb new_bg = new_sel ? t.bg_selection : t.bg_input;
             scr.fill_rect(br.x, br.y, br.w, 1, new_bg, t.green);
-            scr.draw_text(br.x, br.y, br.w, "[+ Novo Checkpoint]", t.green, new_bg, true);
+            scr.draw_text(br.x, br.y, br.w, "[+ New Checkpoint]", t.green, new_bg, true);
 
             if (st.checkpoints.empty()) {
                 if (br.h >= 2) {

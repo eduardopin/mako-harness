@@ -955,7 +955,7 @@ void render_welcome_card(Screen& scr, const WorkbenchState& st, const WorkbenchL
     if (cr.w < 16 || cr.h < 7) return;
     const Theme& t = st.theme;
 
-    scr.draw_box(cr.x, cr.y, cr.w, cr.h, "INICIO RAPIDO", t.accent, t.cyan, t.bg_panel, true);
+    scr.draw_box(cr.x, cr.y, cr.w, cr.h, "QUICK START", t.accent, t.cyan, t.bg_panel, true);
 
     int pad = (cr.w - 4 >= 14) ? 2 : 1;
     int ix  = cr.x + pad;
@@ -964,9 +964,9 @@ void render_welcome_card(Screen& scr, const WorkbenchState& st, const WorkbenchL
     int y_end = cr.y + cr.h - 1;
     bool compact_v = (cr.h < 11);
 
-    // Header: mako · Projeto: <repo_name>  [<branch>]
+    // Header: mako · Project: <repo_name>  [<branch>]
     if (y < y_end) {
-        std::string hdr = "mako · Projeto: " + (st.repo_name.empty() ? "workspace" : st.repo_name) +
+        std::string hdr = "mako · Project: " + (st.repo_name.empty() ? "workspace" : st.repo_name) +
                           "  [" + (st.branch.empty() ? "main" : st.branch) + "]";
         scr.draw_text(ix, y++, iw, hdr, t.fg_bright, t.bg_panel, true);
     }
@@ -978,9 +978,9 @@ void render_welcome_card(Screen& scr, const WorkbenchState& st, const WorkbenchL
     int gap1 = 1, gap2 = 1;
     welcome_button_labels(iw, r1, gap1, r2, gap2);
 
-    // Row 1 (Abrir nova pane neste projeto)
+    // Row 1 (Open a pane in this project)
     if (y < y_end) {
-        scr.draw_text(ix, y++, iw, "Abrir nova pane neste projeto:", t.cyan, t.bg_panel, true);
+        scr.draw_text(ix, y++, iw, "Open a pane in this project:", t.cyan, t.bg_panel, true);
     }
     if (y < y_end) {
         const Rgb r1_fgs[4] = {t.yellow, t.cyan, t.purple, t.fg_dim};
@@ -996,9 +996,9 @@ void render_welcome_card(Screen& scr, const WorkbenchState& st, const WorkbenchL
 
     if (!compact_v && y < y_end) ++y; // breathing room
 
-    // Row 2 (Acoes rapidas)
+    // Row 2 (Quick actions)
     if (y < y_end) {
-        scr.draw_text(ix, y++, iw, "Acoes rapidas:", t.cyan, t.bg_panel, true);
+        scr.draw_text(ix, y++, iw, "Quick actions:", t.cyan, t.bg_panel, true);
     }
     if (y < y_end) {
         const Rgb r2_fgs[3] = {t.green, t.yellow, t.purple};
@@ -1017,9 +1017,9 @@ void render_welcome_card(Screen& scr, const WorkbenchState& st, const WorkbenchL
 
     // Short friendly hints
     static const char* const kHints[3] = {
-        "• Digite abaixo para conversar ou rodar comandos ($ Term).",
-        "• Arraste arquivos/imagens para esta janela ou pressione Ctrl+V para colar.",
-        "• Ctrl+E: Novo · F4: Contas/DGX · Ctrl+Y: Memoria · Ctrl+F: AgenFK · ?: Ajuda"
+        "• Type below to chat or run commands in a terminal.",
+        "• Drop files or images here, or press Ctrl+V to paste.",
+        "• Ctrl+E: New · F4: Accounts/DGX · Ctrl+Y: Memory · Ctrl+F: AgenFK · ?: Help"
     };
     for (int hi = 0; hi < 3 && y < y_end; ++hi, ++y) {
         scr.draw_text(ix, y, iw, kHints[hi], (hi == 2) ? t.cyan : t.fg_dim, t.bg_panel, hi == 2);
@@ -1214,11 +1214,11 @@ ChatScrollbar render_center_chat_diff(Screen& scr, const WorkbenchState& st, con
                  return h.decision == HunkDecision::Accepted;
              }));
         if (all_accepted) {
-            ax += scr.draw_text(ax, ay, ix + iw - ax, "✓ Aplicado  ", t.green, t.bg_input, true);
+            ax += scr.draw_text(ax, ay, ix + iw - ax, "✓ Applied  ", t.green, t.bg_input, true);
             ax += scr.draw_text(ax, ay, ix + iw - ax, "[A/Esc]", t.cyan, t.bg_input, true);
-            ax += scr.draw_text(ax, ay, ix + iw - ax, " Fechar  ", t.fg, t.bg_input);
+            ax += scr.draw_text(ax, ay, ix + iw - ax, " Close  ", t.fg, t.bg_input);
             ax += scr.draw_text(ax, ay, ix + iw - ax, "[z]", t.yellow, t.bg_input, true);
-            scr.draw_text(ax, ay, ix + iw - ax, " Restaurar", t.fg, t.bg_input);
+            scr.draw_text(ax, ay, ix + iw - ax, " Restore", t.fg, t.bg_input);
         } else if (r.w < 54) {
             ax += scr.draw_text(ax, ay, ix + iw - ax, "[a]", t.green,  t.bg_input, true);
             ax += scr.draw_text(ax, ay, ix + iw - ax, "Ok ", t.fg, t.bg_input);
@@ -1238,7 +1238,7 @@ ChatScrollbar render_center_chat_diff(Screen& scr, const WorkbenchState& st, con
             ax += scr.draw_text(ax, ay, ix + iw - ax, "[z]", t.yellow, t.bg_input, true);
             ax += scr.draw_text(ax, ay, ix + iw - ax, " Restore  ", t.fg, t.bg_input);
             ax += scr.draw_text(ax, ay, ix + iw - ax, "[Esc]", t.fg_dim, t.bg_input, true);
-            scr.draw_text(ax, ay, ix + iw - ax, " Fechar", t.fg_dim, t.bg_input);
+            scr.draw_text(ax, ay, ix + iw - ax, " Close", t.fg_dim, t.bg_input);
         }
     }
 
@@ -1293,9 +1293,9 @@ void render_bottom_drawer(Screen& scr, const WorkbenchState& st, const Workbench
             }
             int pavail = std::max(0, x + w - cx);
             if (pavail >= 12) {
-                const char* ph = is_term_pane
-                                     ? " digite um comando (cd, ls, git status...)"
-                                     : " pergunte ou peca algo... (!ls !cd !rm · /skill · /mcp · /mode)";
+                const char* ph = is_term_pane ? " Type a command (cd, ls, git status...)"
+                                              : " Ask a question (!ls !cd !rm · /skill · /mcp · /mode)";
+                if (utf8_display_width(ph) > pavail) ph = is_term_pane ? " Type a command" : " Ask a question";
                 scr.draw_text(cx, y, pavail, ph, t.fg_dim, t.bg_input, false, true);
             }
             return;
@@ -1388,7 +1388,7 @@ void render_bottom_drawer(Screen& scr, const WorkbenchState& st, const Workbench
         const Rect& ar = L.attachment_bar_rect;
         scr.fill_rect(ar.x, ar.y, ar.w, 1, t.bg_sidebar, t.fg_dim);
         if (ar.w >= 20) {
-            scr.draw_text(ar.x, ar.y, 8, "Anexos: ", t.cyan, t.bg_sidebar, true);
+            scr.draw_text(ar.x, ar.y, 8, "Attach: ", t.cyan, t.bg_sidebar, true);
         }
         int hidden = 0;
         for (size_t i = 0; i < st.pending_attachments.size(); ++i) {
@@ -1446,18 +1446,26 @@ void render_bottom_drawer(Screen& scr, const WorkbenchState& st, const Workbench
     Rgb bfg = focused ? t.border_focus : t.border;
     Rgb tfg = focused ? t.fg_bright : t.cyan;
     const int total_comp_lines = count_composer_lines(st.input_buffer);
-    std::string box_title;
-    if (!L.bottom_cockpit.empty()) {
-        box_title = "MENSAGEM & COCKPIT (Enter enviar · Shift+↵ linha)";
-    } else if (total_comp_lines > 1) {
+    std::string box_title = is_term_pane ? "SHELL COMMAND" : "MESSAGE";
+    if (!L.bottom_cockpit.empty()) box_title += " & COCKPIT";
+    if (total_comp_lines > 1) {
         const ComposerCursorPos cp = compute_composer_cursor_pos(st.input_buffer, st.input_cursor);
-        std::string lc = " [" + std::to_string(cp.line + 1) + "/" + std::to_string(total_comp_lines) + "]";
-        box_title = (is_term_pane ? "COMANDO SHELL" : "MENSAGEM") + lc + " (Enter enviar · Shift+↵ linha)";
-    } else {
-        box_title = is_term_pane ? "COMANDO SHELL (Enter rodar · Shift+↵ linha)"
-                                 : "MENSAGEM (Enter enviar · Shift+↵ linha · F6 Modelo)";
+        box_title += " [" + std::to_string(cp.line + 1) + "/" + std::to_string(total_comp_lines) + "]";
     }
     if (focused) box_title = "● " + box_title;
+
+    // draw_box starts the padded title at x + 2. Leave two border cells before the badge.
+    const int title_w = L.prompt_mode_rect.empty() ? r.w - 5 : L.prompt_mode_rect.x - r.x - 6;
+    if (utf8_display_width(box_title) > title_w) {
+        box_title = title_w > 0 ? utf8_truncate(box_title, title_w - 1) + "…" : "";
+    } else {
+        auto add_hint = [&](const char* hint) {
+            if (utf8_display_width(box_title) + utf8_display_width(hint) <= title_w) box_title += hint;
+        };
+        if (total_comp_lines == 1) add_hint(is_term_pane ? " · Enter to run" : " · Enter to send");
+        add_hint(" · Shift+↵ newline");
+        if (!is_term_pane && total_comp_lines == 1) add_hint(" · F6 model");
+    }
     scr.draw_box(r.x, r.y, r.w, r.h, box_title, bfg, tfg, t.bg_panel, true);
     draw_mode_pill();
 
@@ -1480,7 +1488,7 @@ void render_bottom_drawer(Screen& scr, const WorkbenchState& st, const Workbench
         }
     }
 
-    // Keep the MENSAGEM composer box clean and uncluttered: never dump internal [collie]/[dir]/[mako]
+    // Keep the MESSAGE composer box clean and uncluttered: never dump internal [collie]/[dir]/[mako]
     // diagnostic logs on top of the typing prompt (users can inspect logs anytime via /logs).
     draw_attachment_bar();
     draw_composer_area(comp_r.x, comp_r.y, comp_r.w, comp_r.h);

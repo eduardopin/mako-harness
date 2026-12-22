@@ -508,9 +508,9 @@ bool OpenAICompatProvider::stream_chat_with_options(
 
             if (obj.has("usage") && obj.get("usage").is_object()) {
                 const Json& u = obj.get("usage");
-                chunk.has_usage = true;
                 chunk.usage.prompt_tokens = static_cast<uint32_t>(std::max<int64_t>(0, u.get("prompt_tokens").as_int(0)));
                 chunk.usage.completion_tokens = static_cast<uint32_t>(std::max<int64_t>(0, u.get("completion_tokens").as_int(0)));
+                chunk.has_usage = chunk.usage.prompt_tokens > 0 || chunk.usage.completion_tokens > 0;
                 if (u.has("prompt_tokens_details") && u.get("prompt_tokens_details").is_object()) {
                     chunk.usage.cached_tokens = static_cast<uint32_t>(
                         std::max<int64_t>(0, u.get("prompt_tokens_details").get("cached_tokens").as_int(0)));
@@ -523,7 +523,6 @@ bool OpenAICompatProvider::stream_chat_with_options(
 
             if (obj.has("timings") && obj.get("timings").is_object()) {
                 const Json& t = obj.get("timings");
-                chunk.has_usage = true;
                 if (t.has("predicted_per_second")) {
                     chunk.usage.decode_tok_s = static_cast<float>(t.get("predicted_per_second").as_num(0.0));
                 }
@@ -536,6 +535,10 @@ bool OpenAICompatProvider::stream_chat_with_options(
                 }
                 should_emit = true;
             }
+
+            // A separate timings event must not replace the last real usage report.
+            chunk.usage.measured = chunk.has_usage;
+            if (!chunk.has_usage) chunk.usage.cached_tokens = 0;
 
             if (obj.has("warpgrid_loop") && obj.get("warpgrid_loop").is_object()) {
                 const Json& wl = obj.get("warpgrid_loop");

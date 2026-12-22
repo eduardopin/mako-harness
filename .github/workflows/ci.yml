@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  linux-build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check tracked files for personal paths and binary artifacts
+        shell: bash
+        run: |
+          # Assemble the path so the check does not match its own source.
+          user_home=/home
+          if git grep -nF "$user_home/pin"; then
+            exit 1
+          else
+            test "$?" -eq 1
+          fi
+          git ls-files -z | xargs -0 file --mime-encoding |
+            awk '/: +binary$/ { print; failed = 1 } END { exit failed }'
+      - name: Install packaging test dependency
+        run: python3 -m pip install jsonschema
+      - run: make -j2 all
+      - run: make -j2 -k test-all
+
+  cmake-configure-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build -j2
+      - run: ctest --test-dir build --output-on-failure
+
+  asan-ubsan:
+    runs-on: ubuntu-latest
+    env:
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Configure AddressSanitizer and UndefinedBehaviorSanitizer
+        run: >-
+          cmake -B build -DCMAKE_CXX_COMPILER=clang++
+          -DCMAKE_CXX_FLAGS="-O2 -g1 -fsanitize=address,undefined -fno-omit-frame-pointer"
+      - name: Build and run instrumented suites
+        shell: bash
+        run: |
+          suites=(test_b1_core test_b3_runtime test_f3a_supervisor_suite2
+                  test_f3b_security_sandbox test_p0_disk_tools)
+          cmake --build build -j2 --target "${suites[@]}"
+          for suite in "${suites[@]}"; do
+            "./build/$suite"
+          done

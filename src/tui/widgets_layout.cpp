@@ -354,12 +354,12 @@ std::string format_tokens_tight(uint64_t tok) {
 std::string format_mode_pill(int mode, int max_w) {
     const char* ml = execution_mode_label(mode);
     std::string rich = (mode == 2)
-                           ? "[MODO: FULL AUTO · Shift+Tab]"
-                           : (std::string("[MODO: ") + ml + " · Shift+Tab->AUTO]");
+                           ? "[MODE: FULL AUTO · Shift+Tab]"
+                           : (std::string("[MODE: ") + ml + " · Shift+Tab->AUTO]");
     if (max_w >= utf8_display_width(rich)) return rich;
-    std::string full = std::string("[MODO: ") + ml + " · Shift+Tab]";
+    std::string full = std::string("[MODE: ") + ml + " · Shift+Tab]";
     if (max_w >= utf8_display_width(full)) return full;
-    std::string med = std::string("[MODO: ") + ml + "]";
+    std::string med = std::string("[MODE: ") + ml + "]";
     if (max_w >= utf8_display_width(med)) return med;
     std::string compact = std::string("[") + ml + "]";
     if (max_w >= utf8_display_width(compact)) return compact;
@@ -418,6 +418,7 @@ std::string format_verdict_badge(const CockpitSnapshot& c) {
         if (reps < 2) reps = 3;
         return "LOOP! (" + std::to_string(reps) + "x)";
     }
+    if (c.verdict == CockpitVerdict::Compactar) return "COMPACT";
     return verdict_name(c.verdict);
 }
 
@@ -493,7 +494,7 @@ void quick_pane_button_labels(int bar_w, std::string out[5], int& gap) {
     out[2].clear();
     out[3].clear();
     if (bar_w >= 24) {
-        out[0] = "+Term"; out[1] = "+Agente"; out[4] = "+Modelo";
+        out[0] = "+Term"; out[1] = "+Agent"; out[4] = "+Model";
         gap = 1;
     } else if (bar_w >= 18) {
         out[0] = "+Term"; out[1] = "+Pane"; out[4] = "+Mod";
@@ -508,24 +509,24 @@ void welcome_button_labels(int inner_w, std::string row1[4], int& gap1,
                                   std::string row2[3], int& gap2) {
     row1[3].clear();
     if (inner_w >= 40) {
-        row1[0] = "[+ Terminal]"; row1[1] = "[+ Nova Pane]"; row1[2] = "[+ Modelo]";
+        row1[0] = "[+ Terminal]"; row1[1] = "[+ New Pane]"; row1[2] = "[+ Model]";
         gap1 = 2;
     } else if (inner_w >= 28) {
-        row1[0] = "[+Term]"; row1[1] = "[+Novo]"; row1[2] = "[+Modelo]";
+        row1[0] = "[+Term]"; row1[1] = "[+New]"; row1[2] = "[+Model]";
         gap1 = 1;
     } else {
         row1[0] = "+T"; row1[1] = "+N"; row1[2] = "+M";
         gap1 = 1;
     }
 
-    if (inner_w >= 42) {
-        row2[0] = "[+ Abrir Projeto]"; row2[1] = "[⚙ Contas]"; row2[2] = "[📋 AgenFK]";
+    if (inner_w >= 43) {
+        row2[0] = "[+ Open Project]"; row2[1] = "[⚙ Accounts]"; row2[2] = "[📋 AgenFK]";
         gap2 = 2;
-    } else if (inner_w >= 40) {
-        row2[0] = "[+ Abrir Projeto]"; row2[1] = "[⚙ Contas]"; row2[2] = "[📋 AgenFK]";
+    } else if (inner_w >= 41) {
+        row2[0] = "[+ Open Project]"; row2[1] = "[⚙ Accounts]"; row2[2] = "[📋 AgenFK]";
         gap2 = 1;
-    } else if (inner_w >= 30) {
-        row2[0] = "[+ Projeto]"; row2[1] = "[⚙ Contas]"; row2[2] = "[📋 FK]";
+    } else if (inner_w >= 32) {
+        row2[0] = "[+ Project]"; row2[1] = "[⚙ Accounts]"; row2[2] = "[📋 FK]";
         gap2 = 1;
     } else {
         row2[0] = "+Proj"; row2[1] = "⚙Acc"; row2[2] = "📋FK";
@@ -562,7 +563,7 @@ WorkbenchLayout compute_layout(int w, int h, const WorkbenchState& st) {
         // Pilar 3 Compact Narrow-Terminal / Herdr Mode:
         // Header is a dedicated 1-line truncated status strip with zero colliding desktop badges.
     } else if (L.mobile_mode) {
-        // Compact 1-line Mobile Header right-aligned clickable badges: [⚙] [?] + optional [Perfil]
+        // Compact 1-line Mobile Header right-aligned clickable badges: [⚙] [?] + optional [Profile]
         if (w >= 14) {
             int rx = (w >= 20) ? (w - 1) : w;
             int help_w = 3; // "[?]"
@@ -597,7 +598,7 @@ WorkbenchLayout compute_layout(int w, int h, const WorkbenchState& st) {
             }
         }
     } else if (w >= 16) {
-        // Desktop header clickable badges (right-aligned): [Perfil: ...] [⚙ Setup] [?]
+        // Desktop header clickable badges (right-aligned): [Profile: ...] [⚙ Setup] [?]
         int rx = w - 1;
         // [?] (3 cols)
         int help_w = 3;
@@ -611,11 +612,11 @@ WorkbenchLayout compute_layout(int w, int h, const WorkbenchState& st) {
             L.header_setup_rect = {rx, 0, setup_w, 1};
         }
 
-        // [Perfil: ...] badge (up to 22 cols)
+        // [Profile: ...] badge (up to 23 cols)
         if (!st.cockpit.active_profile_label.empty()) {
             std::string plbl = st.cockpit.active_profile_label;
             if (utf8_display_width(plbl) > 12) plbl = utf8_truncate(plbl, 11) + "…";
-            std::string pbadge = "[Perfil: " + plbl + "]";
+            std::string pbadge = "[Profile: " + plbl + "]";
             int pw = utf8_display_width(pbadge);
             if (rx - 1 - pw >= 20) {
                 rx -= (1 + pw);
@@ -623,7 +624,7 @@ WorkbenchLayout compute_layout(int w, int h, const WorkbenchState& st) {
             }
         }
 
-        // [📋 FK] clickable AgenFK badge neatly left of [Perfil: ...]
+        // [📋 FK] clickable AgenFK badge neatly left of [Profile: ...]
         {
             int fkw = utf8_display_width("[📋 FK]");
             if (rx - 1 - fkw >= 20) {
@@ -791,7 +792,7 @@ WorkbenchLayout compute_layout(int w, int h, const WorkbenchState& st) {
             if (ov_w >= 10) {
                 L.left_collapse_btn = {L.left.x + L.left.w - 4, L.left.y, 3, 1};
                 if (ov_w >= 25) {
-                    L.left_new_project_btn = {L.left_collapse_btn.x - 9, L.left.y, 8, 1};
+                    L.left_new_project_btn = {L.left_collapse_btn.x - 8, L.left.y, 7, 1};
                 } else if (ov_w >= 18) {
                     L.left_new_project_btn = {L.left_collapse_btn.x - 4, L.left.y, 3, 1};
                 }
@@ -859,7 +860,7 @@ WorkbenchLayout compute_layout(int w, int h, const WorkbenchState& st) {
             if (lw >= 10) {
                 L.left_collapse_btn = {L.left.x + L.left.w - 4, L.left.y, 3, 1};
                 if (lw >= 25) {
-                    L.left_new_project_btn = {L.left_collapse_btn.x - 9, L.left.y, 8, 1};
+                    L.left_new_project_btn = {L.left_collapse_btn.x - 8, L.left.y, 7, 1};
                 } else if (lw >= 18) {
                     L.left_new_project_btn = {L.left_collapse_btn.x - 4, L.left.y, 3, 1};
                 }
@@ -976,7 +977,7 @@ WorkbenchLayout compute_layout(int w, int h, const WorkbenchState& st) {
 
         if (!st.pending_attachments.empty() && !L.attachment_bar_rect.empty()) {
             const Rect& ar = L.attachment_bar_rect;
-            int cx = ar.x + (ar.w >= 20 ? 8 : 0); // "Anexos: " = 8 cols
+            int cx = ar.x + (ar.w >= 20 ? 8 : 0); // "Attach: " = 8 cols
             L.attachment_chip_rects.resize(st.pending_attachments.size());
             for (size_t i = 0; i < st.pending_attachments.size(); ++i) {
                 std::string chip = format_attachment_chip(st.pending_attachments[i], true);
@@ -1057,7 +1058,7 @@ WorkbenchLayout compute_layout(int w, int h, const WorkbenchState& st) {
             }
         }
 
-        // Compute exact pixel hit-rects for native Quick-Pane mini-buttons inside PROJETOS (+Term, +Agente, +Modelo)
+        // Compute exact pixel hit-rects for native Quick-Pane mini-buttons inside PROJECTS (+Term, +Agent, +Model)
         if (!L.quick_pane_bar.empty()) {
             const Rect& qb = L.quick_pane_bar;
             std::string lbls[5];
@@ -1490,7 +1491,7 @@ void render_header(Screen& scr, const WorkbenchState& st, const WorkbenchLayout&
         scr.draw_text(x + 1, r.y, right_limit - x - 2, "[HANDOFF DUE]", t.orange, t.bg_header, true);
     }
 
-    // Clickable right-aligned badges: [MODE] [Mem] [📋 FK] [Perfil: ...] [⚙ Setup] [?]
+    // Clickable right-aligned badges: [MODE] [Mem] [📋 FK] [Profile: ...] [⚙ Setup] [?]
     if (!L.hdr_btn_mode.empty()) {
         Rgb mfg = (st.execution_mode == 0) ? t.cyan : ((st.execution_mode == 2) ? t.green : t.yellow);
         std::string mbadge = std::string("[") + execution_mode_label(st.execution_mode) + "]";
@@ -1527,7 +1528,7 @@ void render_header(Screen& scr, const WorkbenchState& st, const WorkbenchLayout&
     if (!L.header_profile_rect.empty()) {
         std::string plbl = st.cockpit.active_profile_label;
         if (utf8_display_width(plbl) > 12) plbl = utf8_truncate(plbl, 11) + "…";
-        std::string pbadge = "[Perfil: " + plbl + "]";
+        std::string pbadge = "[Profile: " + plbl + "]";
         scr.draw_text(L.header_profile_rect.x, L.header_profile_rect.y, L.header_profile_rect.w,
                       pbadge, t.cyan, t.bg_header, true);
     }
@@ -1678,7 +1679,7 @@ void render_statusbar(Screen& scr, const WorkbenchState& st, const Rect& r,
     };
 
     std::string right_hint = st.status_flash.empty()
-                                 ? (r.w >= 134 ? " F6:Modelo · F1:Commands " : " F1:Commands ")
+                                 ? (r.w >= 134 ? " F6:Model · F1:Commands " : " F1:Commands ")
                                  : (" " + st.status_flash + " | F1:Commands ");
     int rw = utf8_display_width(right_hint);
     int left_max = std::max(0, r.w - rw);

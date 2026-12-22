@@ -50,6 +50,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <string>
@@ -751,17 +752,16 @@ struct LiveTuiRuntime::Impl {
     std::string            previous_store_session_id;
     bool                   startup_resume_done_ = false;
 
-    // Live Supervisor Funnel (L1-L7) + ShadowModeRecorder + TTSR Linear-Time DFA
-    wh::supervisor::SupervisorFunnel   supervisor_funnel;
+    // AgentEngine evaluates L1-L7. The TUI records its decision and runs streaming TTSR.
     wh::supervisor::ShadowModeRecorder shadow_recorder;
     wh::supervisor::TtsrEngine         ttsr_engine;
-    std::atomic<uint32_t>              supervisor_turn_seq{0};
 
     // Live Efficiency-Only Gamification Engine (Full by default)
     wh::ecosystem::GamificationEngine gamification{
         wh::ecosystem::GamificationMode::Full,
         wh::ecosystem::AgentDiscipline::Executor
     };
+    uint32_t gamify_turn_count        = 0;
     uint32_t gamify_total_tests       = 0;
     uint32_t gamify_first_pass_tests  = 0;
     uint32_t gamify_loop_events       = 0;
@@ -812,8 +812,7 @@ struct LiveTuiRuntime::Impl {
         bool                               turn_finished = false;
         bool                               is_shell_task = false;
         bool                               is_subagent_task = false;
-        std::string                        shell_cmd;
-        std::string                        shell_cwd;
+        std::optional<wh::IsolatedProcessResult> terminal_result;
         std::string                        finished_shell_reply;
         int                                finished_shell_exit = 0;
         bool                               finished_subagent_ok = false;
@@ -1029,13 +1028,6 @@ struct LiveTuiRuntime::Impl {
         if (ws_writable) {
             shadow_recorder.set_jsonl_path((mako_dir / "shadow_decisions.jsonl").string());
         }
-        wh::supervisor::SessionContextMeta smeta;
-        smeta.session_id = store_session_id;
-        smeta.trajectory_id = store_session_id;
-        smeta.objective_text = "Interactive MAKO session in " + space_display_name(resolved);
-        smeta.workspace_root = resolved;
-        smeta.allowed_scope_paths.push_back(resolved);
-        supervisor_funnel.begin_session(std::move(smeta));
     }
 
     std::string input_history_path_for(const std::string& ws_dir) const {
@@ -2806,18 +2798,13 @@ struct LiveTuiRuntime::Impl {
             shared_turn_.started_at = started_tp;
         }
 
-        const bool use_local_wg = active_pane_uses_local_warpgrid();
+        eng->config().resume_session_id = store_session_id;
         const std::string prompt_copy = text;
 
-        turn_worker_ = std::thread([this, eng, pid, prompt_copy, started_tp, use_local_wg]() {
+        turn_worker_ = std::thread([this, eng, pid, prompt_copy]() {
             ttsr_engine.reset_stream_position();
-            std::vector<wh::supervisor::ToolCallRecord> turn_tool_records;
-            std::vector<std::string> touched_files;
             uint32_t turn_tests = 0;
             uint32_t turn_tests_green = 0;
-            int last_test_rc = -1;
-            bool had_edit = false;
-            bool test_after_edit = false;
             uint64_t peak_live_tokens = 0;
             float last_live_tps = 0.0f;
             std::string worker_ttsr_alert;
@@ -2957,7 +2944,7 @@ struct LiveTuiRuntime::Impl {
                 }
             };
 
-            cb.on_tool_start = [this, eng, pid, emit_collie_live, &turn_tool_records, &touched_files, &had_edit,
+            cb.on_tool_start = [this, eng, pid, emit_collie_live,
                                 &model_managed_steps, &auto_ckpt_done, &auto_steps,
                                 &finalize_collie_think, &finalize_collie_reply,
                                 &collie_think_id, &collie_think_acc, &collie_reply_id, &collie_reply_acc,
@@ -2980,32 +2967,21 @@ struct LiveTuiRuntime::Impl {
                     }
                     space_mgr.upsert_pane_tool_item(pid, tid, tc.name, tsum, "running", "");
                 }
-                wh::supervisor::ToolCallRecord rec;
-                rec.tool_name = tc.name;
-                rec.raw_args  = tc.arguments_json;
+                std::string target;
                 wh::Json parsed;
                 if (wh::Json::try_parse(tc.arguments_json, parsed) && parsed.is_object()) {
-                    if (parsed.has("path") && parsed.get("path").is_string())           rec.target_path = parsed.get("path").as_str();
-                    else if (parsed.has("file_path") && parsed.get("file_path").is_string()) rec.target_path = parsed.get("file_path").as_str();
-                    else if (parsed.has("file") && parsed.get("file").is_string())      rec.target_path = parsed.get("file").as_str();
-                    if (parsed.has("cmd") && parsed.get("cmd").is_string())             rec.command = parsed.get("cmd").as_str();
-                    else if (parsed.has("command") && parsed.get("command").is_string()) rec.command = parsed.get("command").as_str();
-                } else if (!tc.arguments_json.empty()) {
-                    rec.is_json_malformed = true;
+                    for (const char* key : {"path", "file_path", "file", "cmd", "command"}) {
+                        target = parsed.get(key).as_str();
+                        if (!target.empty()) break;
+                    }
                 }
-                rec.is_write = (tc.name == "edit_file" || tc.name == "edit_file_hashline" || tc.name == "write_file");
-                const bool shell_inspects =
-                    tc.name == "run_command" && wh::is_inspection_shell_command(rec.command);
-                rec.is_read  = (tc.name == "read_file" || tc.name == "read_file_hashline" ||
-                                tc.name == "list_files" || tc.name == "grep_search" || shell_inspects);
-                // `cat tests/foo.js` mentions "test" but runs none.
-                rec.is_test  = (tc.name == "run_command" && !shell_inspects && is_test_shell_command(rec.command));
+                const bool is_write = tc.name == "edit_file" || tc.name == "edit_file_hashline" || tc.name == "write_file";
 
                 // Auto-checkpoint once per turn before the first file mutation!
                 std::string auto_ckpt_log;
-                if (rec.is_write && !auto_ckpt_done) {
+                if (is_write && !auto_ckpt_done) {
                     auto_ckpt_done = true;
-                    const std::string tgt = !rec.target_path.empty() ? rec.target_path : tc.name;
+                    const std::string tgt = !target.empty() ? target : tc.name;
                     const std::string ck_label = "auto: pre-" + compact_snippet(tgt, 22);
                     (void)create_workspace_checkpoint(eng, ck_label, &auto_ckpt_log);
                 }
@@ -3015,8 +2991,7 @@ struct LiveTuiRuntime::Impl {
                     model_managed_steps = true;
                 } else if (!model_managed_steps) {
                     std::string step_lbl = tc.name;
-                    if (!rec.target_path.empty()) step_lbl += " " + compact_snippet(rec.target_path, 20);
-                    else if (!rec.command.empty()) step_lbl += " " + compact_snippet(rec.command, 20);
+                    if (!target.empty()) step_lbl += " " + compact_snippet(target, 20);
                     wh::PlanStep ps;
                     ps.id     = !tc.id.empty() ? tc.id : ("tool-" + std::to_string(auto_steps.size() + 1));
                     ps.title  = std::move(step_lbl);
@@ -3025,12 +3000,6 @@ struct LiveTuiRuntime::Impl {
                     auto_steps.push_back(std::move(ps));
                     eng->ledger().set_plan_steps(auto_steps);
                 }
-
-                if (rec.is_write) {
-                    had_edit = true;
-                    if (!rec.target_path.empty()) touched_files.push_back(rec.target_path);
-                }
-                turn_tool_records.push_back(std::move(rec));
 
                 std::lock_guard<std::mutex> lk(turn_mu_);
                 shared_turn_.phase       = "tool";
@@ -3048,8 +3017,7 @@ struct LiveTuiRuntime::Impl {
                     "[tool] ▶ " + tc.name + "(" + compact_snippet(tc.arguments_json, 72) + ")");
             };
 
-            cb.on_tool_done = [this, eng, pid, emit_collie_live, &turn_tool_records, &turn_tests, &turn_tests_green,
-                               &last_test_rc, &had_edit, &test_after_edit,
+            cb.on_tool_done = [this, eng, pid, emit_collie_live, &turn_tests, &turn_tests_green,
                                &model_managed_steps, &auto_steps,
                                &collie_tool_mu, &collie_tool_ids, &collie_tool_summaries](const wh::ToolResult& tr) {
                 if (emit_collie_live) {
@@ -3070,16 +3038,11 @@ struct LiveTuiRuntime::Impl {
                     const std::string st = denied ? "denied" : (tr.exit_code != 0 ? "failed" : "done");
                     space_mgr.upsert_pane_tool_item(pid, tid, tr.name, tsum, st, tr.output);
                 }
-                if (!turn_tool_records.empty() && turn_tool_records.back().tool_name == tr.name) {
-                    auto& rec = turn_tool_records.back();
-                    rec.exit_code     = tr.exit_code;
-                    rec.has_exit_code = true;
-                    if (rec.is_test) {
-                        ++turn_tests;
-                        last_test_rc = tr.exit_code;
-                        if (tr.exit_code == 0) ++turn_tests_green;
-                        if (had_edit) test_after_edit = true;
-                    }
+                // Gamification counts test commands only. Evidence ordering belongs to AgentEngine.
+                if (tr.name == "run_command" && is_test_shell_command(tr.command_hint) &&
+                    !wh::is_inspection_shell_command(tr.command_hint)) {
+                    ++turn_tests;
+                    if (tr.exit_code == 0) ++turn_tests_green;
                 }
                 std::vector<wh::PlanStep> updated_steps;
                 if (tr.name == "update_steps" || model_managed_steps) {
@@ -3201,12 +3164,9 @@ struct LiveTuiRuntime::Impl {
             // PLAN mode remains preview-only (and mutating tools are blocked by SafetyPolicy anyway).
             const bool preview_edits = (eng->execution_mode() == wh::AgentExecutionMode::Plan);
             // H7: Pass -1 so AgentEngine honors configurable max_tool_rounds (TOML / --max-tool-rounds, default 32).
-            const wh::CockpitSnapshot before = eng->cockpit().snapshot();
             wh::AgentEngine::TurnResult res = eng->run_turn(prompt_copy, cb, /*max_tool_rounds=*/-1, preview_edits);
             finalize_collie_think();
             finalize_collie_reply();
-            const double wall_sec =
-                std::chrono::duration<double>(std::chrono::steady_clock::now() - started_tp).count();
 
             // Finalize auto-step status for this turn unless model explicitly called update_steps
             if (!model_managed_steps) {
@@ -3218,48 +3178,17 @@ struct LiveTuiRuntime::Impl {
                 eng->ledger().set_plan_steps(auto_steps);
             }
 
-            // 1. Live L1-L7 SupervisorFunnel evaluation (< 12 us) + shadow JSONL log
-            wh::supervisor::SupervisorTurnEvent sev;
-            sev.turn_index        = supervisor_turn_seq.fetch_add(1) + 1;
-            sev.elapsed_wall_sec  = wall_sec;
-            // The funnel accumulates per-turn deltas; the cockpit counters are already session totals.
-            auto delta = [](uint64_t now, uint64_t then) { return now > then ? now - then : 0; };
-            sev.input_tokens      = delta(res.cockpit.total_reread_tokens, before.total_reread_tokens);
-            sev.cache_read_tokens = delta(res.cockpit.total_cached_tokens, before.total_cached_tokens);
-            sev.output_tokens     = delta(res.cockpit.total_output_tokens, before.total_output_tokens);
-            sev.cumulative_cost_usd = res.cockpit.session_cost_usd;
-            sev.assistant_text    = res.assistant_text;
-            sev.tool_calls        = turn_tool_records;
-            if (res.ok && turn_tool_records.empty() && res.assistant_text.size() >= 80) {
-                sev.delta_progress = 0.6;
-            }
-            sev.evidence.has_test_run              = (turn_tests > 0);
-            sev.evidence.last_test_exit_code       = last_test_rc;
-            sev.evidence.last_test_after_last_edit = test_after_edit;
-            sev.evidence.git_tree_changed          = had_edit;
-            sev.evidence.edits_since_start         = had_edit ? 1 : 0;
-            sev.evidence.tests_run_since_start     = turn_tests;
-            sev.evidence.touched_files             = touched_files;
-            if (use_local_wg) {
-                std::lock_guard<std::mutex> wlk(wg_mu);
-                if (wg_cached_snap.online) {
-                    sev.warpgrid     = wg_cached_snap;
-                    sev.has_warpgrid = true;
-                }
-            }
-            auto sdec = supervisor_funnel.evaluate(sev);
+            // One shadow record per turn, from the same evaluation as headless and Collie.
+            const auto& sdec = res.supervisor_verdict;
             (void)shadow_recorder.record_decision(sdec);
-
-            std::string sup_alert = worker_ttsr_alert;
-            if (sdec.is_alert() && sdec.triggered_layer != wh::supervisor::SupervisorLayer::None) {
-                sup_alert = "[⚠ Supervisor " + std::string(wh::supervisor::layer_name(sdec.triggered_layer)) +
-                            "] " + compact_snippet(sdec.reason.empty() ? sdec.signal_code : sdec.reason, 110);
-            }
+            std::string sup_alert = res.supervisor_alert.empty() ? worker_ttsr_alert
+                                                                 : compact_snippet(res.supervisor_alert, 160);
 
             // 2. Live GamificationEngine update (strictly efficiency-only)
             std::string gbadge;
             {
                 std::lock_guard<std::mutex> mlk(state_meta_mu_);
+                ++gamify_turn_count;
                 if (sdec.triggered_layer == wh::supervisor::SupervisorLayer::L2 ||
                     res.cockpit.verdict == wh::CockpitVerdict::Loop) {
                     ++gamify_loop_events;
@@ -3282,10 +3211,10 @@ struct LiveTuiRuntime::Impl {
                     gamify_tokens_saved_cum += est_saved;
                     gamification.record_avoided_prefill(est_saved);
                 }
-                if (turn_tests > 0 && turn_tests == turn_tests_green) {
+                if (turn_tests > 0 && turn_tests == turn_tests_green && res.last_test_passed_after_edit) {
                     gamification.record_verified_milestone(
                         wh::ecosystem::MilestoneKind::TestsPassedFirstTry, true,
-                        "turn-" + std::to_string(sev.turn_index), steady_now_ms());
+                        "turn-" + std::to_string(gamify_turn_count), steady_now_ms());
                 }
 
                 const double cache_rate = std::clamp(static_cast<double>(res.cockpit.cache_hit_pct) / 100.0, 0.0, 1.0);
@@ -3299,7 +3228,7 @@ struct LiveTuiRuntime::Impl {
                                                     ? (static_cast<double>(gamify_first_pass_tests) / static_cast<double>(gamify_total_tests))
                                                     : 1.0;
                 em.total_tokens_burned        = res.cockpit.total_input_tokens + res.cockpit.total_output_tokens;
-                em.turn_count                 = sev.turn_index;
+                em.turn_count                 = gamify_turn_count;
                 em.loop_events                = gamify_loop_events;
                 gamification.update_metrics(em);
                 gbadge = gamification.format_statusbar(steady_now_ms());
@@ -3367,7 +3296,8 @@ struct LiveTuiRuntime::Impl {
                                    const std::string& cwd,
                                    bool require_approval,
                                    const std::string& reason,
-                                   const std::string& mode_label) {
+                                   const std::string& mode_label,
+                                   std::optional<std::string> terminal_oldpwd = std::nullopt) {
         if (turn_running_.load(std::memory_order_acquire)) {
             app.state().status_flash = "Turno em andamento (Esc para cancelar)";
             return;
@@ -3398,18 +3328,16 @@ struct LiveTuiRuntime::Impl {
             shared_turn_ = SharedTurnState{};
             shared_turn_.pane_id       = pid;
             shared_turn_.is_shell_task = true;
-            shared_turn_.shell_cmd     = cmd;
-            shared_turn_.shell_cwd     = cwd;
             shared_turn_.phase         = require_approval ? "aguardando aprovacao" : "tool";
             shared_turn_.active_tool   = "shell";
             shared_turn_.started_at    = started_tp;
         }
 
-        turn_worker_ = std::thread([this, pid, cmd, cwd, require_approval, reason, mode_label]() {
+        turn_worker_ = std::thread([this, pid, cmd, cwd, require_approval, reason, mode_label, terminal_oldpwd]() {
             if (require_approval) {
                 wh::ApprovalRequest req;
                 req.tool_name  = "shell";
-                req.target     = "/" + cmd;
+                req.target     = cmd;
                 req.reason     = "Pasta: " + cwd + " · " + reason;
                 req.mode_label = mode_label;
                 std::string ask_title = "Aprovar shell [" + mode_label + "]";
@@ -3462,7 +3390,7 @@ struct LiveTuiRuntime::Impl {
                 }
                 emit_collie_beacon_async("working", cmd, store_session_id, cwd);
                 auto eng_it = pane_engines.find(pid);
-                if (auto* sh_eng = eng_it != pane_engines.end() ? eng_it->second.get() : active_engine()) {
+                if (auto* sh_eng = eng_it != pane_engines.end() ? eng_it->second.get() : nullptr) {
                     std::string ck_log;
                     (void)create_workspace_checkpoint(sh_eng, "auto: pre-" + compact_snippet(cmd, 20), &ck_log);
                     if (!ck_log.empty()) {
@@ -3478,6 +3406,14 @@ struct LiveTuiRuntime::Impl {
                 std::lock_guard<std::mutex> lk(turn_mu_);
                 shared_turn_.phase = "tool";
                 shared_turn_.active_tool = "shell";
+            }
+            if (terminal_oldpwd) {
+                auto result = run_terminal_process(cmd, cwd, *terminal_oldpwd);
+                std::lock_guard<std::mutex> lk(turn_mu_);
+                shared_turn_.terminal_result = std::move(result);
+                shared_turn_.turn_finished = true;
+                turn_running_.store(false, std::memory_order_release);
+                return;
             }
             auto res = run_shell_command_portable(cmd, cwd, 30000);
             std::string body = res.stdout_data;
@@ -3830,7 +3766,7 @@ struct LiveTuiRuntime::Impl {
         });
     }
 
-    void run_terminal_pane_command(const std::string& pid, const std::string& text) {
+    void run_terminal_pane_command(const std::string& pid, const std::string& text, bool from_remote) {
         auto term_it = terminal_pane_cwd.find(pid);
         if (term_it == terminal_pane_cwd.end()) return;
         std::string cmd = wh::trim_ws(text);
@@ -3844,26 +3780,55 @@ struct LiveTuiRuntime::Impl {
             sync_state();
             return;
         }
-        append_chat_message(pid, wh::Role::User, "$ " + cmd);
         const std::string old_cwd = term_it->second;
+        const auto prev = terminal_pane_prev_cwd.find(pid);
+        const std::string oldpwd = prev == terminal_pane_prev_cwd.end() ? "" : prev->second;
+        if (from_remote) {
+            wh::AgentExecutionMode mode;
+            {
+                std::lock_guard<std::mutex> lk(state_meta_mu_);
+                mode = current_exec_mode;
+            }
+            const auto plan = classify_direct_shell_command(cmd, mode, cfg.security_mode,
+                                                            /*terminal_input=*/true);
+            if (plan.action == DirectShellAction::Blocked) {
+                append_chat_message(pid, wh::Role::Assistant, "[shell bloqueado] " + plan.reason);
+                space_mgr.set_pane_state(pid, wh::PaneState::Blocked);
+                sync_state();
+                return;
+            }
+            if (plan.action != DirectShellAction::RunImmediate) {
+                start_async_shell_command(pid, cmd, old_cwd, plan.action == DirectShellAction::RequireApproval,
+                                          plan.reason, wh::execution_mode_name(mode), oldpwd);
+                return;
+            }
+        }
+        append_chat_message(pid, wh::Role::User, "$ " + cmd);
         space_mgr.set_pane_state(pid, wh::PaneState::Working);
 
-        std::map<std::string, std::string> term_env;
-        auto prev_it = terminal_pane_prev_cwd.find(pid);
-        if (prev_it != terminal_pane_prev_cwd.end() && !prev_it->second.empty()) {
-            term_env["OLDPWD"] = prev_it->second;
-        }
+        finish_terminal_pane_command(pid, run_terminal_process(cmd, old_cwd, oldpwd));
+    }
 
-        static constexpr const char* kCwdMarker = "__CGHAR_CWD__=";
+    static wh::IsolatedProcessResult run_terminal_process(const std::string& cmd, const std::string& cwd,
+                                                          const std::string& oldpwd) {
+        std::map<std::string, std::string> term_env;
+        if (!oldpwd.empty()) term_env["OLDPWD"] = oldpwd;
 #ifdef _WIN32
         std::string wrapped = cmd + " & echo __CGHAR_CWD__=%CD%";
-        auto res = wh::run_process_isolated("cmd.exe", {"/C", wrapped}, old_cwd, term_env, {}, "", nullptr, 30000);
+        return wh::run_process_isolated("cmd.exe", {"/C", wrapped}, cwd, term_env, {}, "", nullptr, 30000);
 #else
         std::string wrapped = cmd + "\n__cghar_rc=$?\nprintf '\\n__CGHAR_CWD__=%s\\n' \"$PWD\"\nexit $__cghar_rc";
-        auto res = wh::run_process_isolated("/bin/sh", {"-c", wrapped}, old_cwd, term_env, {}, "", nullptr, 30000);
+        return wh::run_process_isolated("/bin/sh", {"-c", wrapped}, cwd, term_env, {}, "", nullptr, 30000);
 #endif
+    }
 
-        std::string out_clean = res.stdout_data;
+    // Pane navigation and UI state stay on the UI thread, including after remote approval.
+    void finish_terminal_pane_command(const std::string& pid, wh::IsolatedProcessResult res) {
+        auto term_it = terminal_pane_cwd.find(pid);
+        if (term_it == terminal_pane_cwd.end()) return;
+        const std::string old_cwd = term_it->second;
+        static constexpr const char* kCwdMarker = "__CGHAR_CWD__=";
+        std::string out_clean = std::move(res.stdout_data);
         std::string tracked_cwd;
         size_t mpos = out_clean.rfind(kCwdMarker);
         if (mpos != std::string::npos) {
@@ -4489,7 +4454,7 @@ struct LiveTuiRuntime::Impl {
             }
             if (is_destructive_shell_command(rest)) {
                 append_chat_message(active_pid, wh::Role::Assistant,
-                                    "[bg] comando destrutivo bloqueado em background: " + rest);
+                                    "[bg] comando perigoso (destrutivo ou de rede) bloqueado em background: " + rest);
                 return true;
             }
             std::string berr;
@@ -6125,7 +6090,7 @@ struct LiveTuiRuntime::Impl {
             }
 
             if (terminal_pane_cwd.find(active_pid) != terminal_pane_cwd.end()) {
-                run_terminal_pane_command(active_pid, trimmed);
+                run_terminal_pane_command(active_pid, trimmed, /*from_remote=*/false);
                 return;
             }
             if (trimmed[0] == '/' && handle_slash_command(active_pid, trimmed)) {
@@ -6424,7 +6389,7 @@ struct LiveTuiRuntime::Impl {
             }
 
             // 1. Drain remote Collie prompts (only when idle so we never double-spawn)
-            if (!turn_running_.load(std::memory_order_acquire)) {
+            if (!turn_running_.load(std::memory_order_acquire) && !turn_worker_.joinable()) {
                 std::pair<std::string, std::string> next_remote;
                 bool has_remote = false;
                 {
@@ -6437,18 +6402,18 @@ struct LiveTuiRuntime::Impl {
                 }
                 if (has_remote) {
                     std::string rtrimmed = wh::trim_ws(next_remote.second);
-                    if (terminal_pane_cwd.find(next_remote.first) != terminal_pane_cwd.end()) {
-                        run_terminal_pane_command(next_remote.first, rtrimmed);
+                    const bool terminal = terminal_pane_cwd.contains(next_remote.first);
+                    if (terminal || (!rtrimmed.empty() && rtrimmed[0] == '!')) {
+                        // An approval may clear the composer. Preserve the local user's draft.
+                        const std::string draft     = st.input_buffer;
+                        const auto        draft_cur = st.input_cursor;
+                        if (terminal) run_terminal_pane_command(next_remote.first, rtrimmed, /*from_remote=*/true);
+                        else handle_bang_command(next_remote.first, rtrimmed);
+                        st.input_buffer = draft;
+                        st.input_cursor = draft_cur;
                     } else if (!rtrimmed.empty() && rtrimmed[0] == '/' &&
                                handle_slash_command(next_remote.first, rtrimmed)) {
                         // handled as slash command
-                    } else if (!rtrimmed.empty() && rtrimmed[0] == '!') {
-                        // Running a shell command clears the composer; keep what the local user is typing.
-                        const std::string draft     = st.input_buffer;
-                        const auto        draft_cur = st.input_cursor;
-                        handle_bang_command(next_remote.first, rtrimmed);
-                        st.input_buffer = draft;
-                        st.input_cursor = draft_cur;
                     } else {
                         start_async_llm_turn(next_remote.first, next_remote.second, /*from_remote=*/true);
                     }
@@ -6464,6 +6429,7 @@ struct LiveTuiRuntime::Impl {
             bool was_subagent_task = false;
             std::string fin_pid;
             std::string fin_shell_reply;
+            std::optional<wh::IsolatedProcessResult> terminal_result;
             int fin_shell_exit = 0;
             bool fin_subagent_ok = false;
             std::string fin_subagent_reply;
@@ -6546,6 +6512,7 @@ struct LiveTuiRuntime::Impl {
                     was_subagent_task    = shared_turn_.is_subagent_task;
                     fin_pid              = shared_turn_.pane_id;
                     fin_shell_reply      = std::move(shared_turn_.finished_shell_reply);
+                    terminal_result      = std::move(shared_turn_.terminal_result);
                     fin_shell_exit       = shared_turn_.finished_shell_exit;
                     fin_subagent_ok      = shared_turn_.finished_subagent_ok;
                     fin_subagent_reply   = std::move(shared_turn_.finished_subagent_reply);
@@ -6665,7 +6632,10 @@ struct LiveTuiRuntime::Impl {
                     app.close_approval_modal();
                 }
 
-                if (was_shell_task) {
+                if (terminal_result) {
+                    finish_terminal_pane_command(fin_pid, std::move(*terminal_result));
+                    emit_collie_beacon_async("done", "shell-done", store_session_id, st.workspace_dir);
+                } else if (was_shell_task) {
                     append_chat_message(fin_pid, wh::Role::Assistant, fin_shell_reply);
                     space_mgr.set_pane_state(fin_pid, fin_shell_exit == 0 ? wh::PaneState::Done : wh::PaneState::Blocked);
                     emit_collie_beacon_async("done", "shell-done", store_session_id, st.workspace_dir);

@@ -83,7 +83,8 @@ LIB_SUPERVISOR := $(LIB_DIR)/libmako_supervisor.a
 LIB_WATCHDOG   := $(LIB_DIR)/libmako_watchdog.a
 LIB_ECOSYSTEM  := $(LIB_DIR)/libmako_ecosystem.a
 
-DAEMON_LIBS_GROUP   := -Wl,--start-group $(LIB_DAEMON) $(LIB_VTERM) $(LIB_TUI) $(LIB_STORAGE) $(LIB_RUNTIME) $(LIB_CORE) -Wl,--end-group
+RUNTIME_LIBS        := $(LIB_RUNTIME) $(LIB_SUPERVISOR) $(LIB_WARPGRID)
+DAEMON_LIBS_GROUP   := -Wl,--start-group $(LIB_DAEMON) $(LIB_VTERM) $(LIB_TUI) $(LIB_STORAGE) $(RUNTIME_LIBS) $(LIB_CORE) -Wl,--end-group
 WATCHDOG_LIBS_GROUP := -Wl,--start-group $(LIB_WATCHDOG) $(LIB_SUPERVISOR) $(LIB_WARPGRID) $(LIB_CORE) -Wl,--end-group
 ALL_LIBS_GROUP      := -Wl,--start-group $(LIB_TUI) $(LIB_VTERM) $(LIB_WARPGRID) $(LIB_STORAGE) $(LIB_DAEMON) $(LIB_SUPERVISOR) $(LIB_WATCHDOG) $(LIB_ECOSYSTEM) $(LIB_RUNTIME) $(LIB_CORE) -Wl,--end-group
 
@@ -226,7 +227,7 @@ $(LIB_ECOSYSTEM): $(ECOSYSTEM_OBJS)
 $(TARGET): $(CLI_OBJS) $(LIB_TUI) $(LIB_VTERM) $(LIB_WARPGRID) $(LIB_STORAGE) $(LIB_DAEMON) $(LIB_SUPERVISOR) $(LIB_WATCHDOG) $(LIB_ECOSYSTEM) $(LIB_RUNTIME) $(LIB_CORE)
 	$(CXX) $(CXXFLAGS) $(CLI_OBJS) $(ALL_LIBS_GROUP) -o $@ $(STRIP) $(LDFLAGS)
 
-$(DAEMON_TARGET): $(DAEMON_MAIN_OBJ) $(LIB_DAEMON) $(LIB_VTERM) $(LIB_TUI) $(LIB_STORAGE) $(LIB_RUNTIME) $(LIB_CORE)
+$(DAEMON_TARGET): $(DAEMON_MAIN_OBJ) $(LIB_DAEMON) $(LIB_VTERM) $(LIB_TUI) $(LIB_STORAGE) $(RUNTIME_LIBS) $(LIB_CORE)
 	$(CXX) $(CXXFLAGS) $(DAEMON_MAIN_OBJ) $(DAEMON_LIBS_GROUP) -o $@ $(STRIP) $(LDFLAGS)
 
 $(WATCHDOG_TARGET): $(WATCHDOG_MAIN_OBJ) $(LIB_WATCHDOG) $(LIB_SUPERVISOR) $(LIB_WARPGRID) $(LIB_CORE)
@@ -249,8 +250,8 @@ $(COMPAT): $(TARGET)
 	ln -sf $(TARGET) $@
 
 # Standard core/runtime/TUI test binaries
-$(addprefix tests/,$(TEST_NAMES_CORE)): tests/%: $(OBJ_DIR)/tests/%.o $(LIB_TUI) $(LIB_RUNTIME) $(LIB_CORE)
-	$(CXX) $(CXXFLAGS) $< -Wl,--start-group $(LIB_TUI) $(LIB_RUNTIME) $(LIB_CORE) -Wl,--end-group -o $@ $(LDFLAGS)
+$(addprefix tests/,$(TEST_NAMES_CORE)): tests/%: $(OBJ_DIR)/tests/%.o $(LIB_TUI) $(RUNTIME_LIBS) $(LIB_CORE)
+	$(CXX) $(CXXFLAGS) $< -Wl,--start-group $(LIB_TUI) $(RUNTIME_LIBS) $(LIB_CORE) -Wl,--end-group -o $@ $(LDFLAGS)
 
 tests/test_f2a_storage_shadowgit: $(OBJ_DIR)/tests/test_f2a_storage_shadowgit.o $(LIB_STORAGE) $(LIB_CORE)
 	$(CXX) $(CXXFLAGS) $< -Wl,--start-group $(LIB_STORAGE) $(LIB_CORE) -Wl,--end-group -o $@ $(LDFLAGS)
@@ -261,7 +262,7 @@ tests/test_f2b_warpgrid_vt: $(OBJ_DIR)/tests/test_f2b_warpgrid_vt.o $(LIB_WARPGR
 tests/test_f3a_supervisor_suite2: $(OBJ_DIR)/tests/test_f3a_supervisor_suite2.o $(LIB_SUPERVISOR) $(LIB_WARPGRID) $(LIB_CORE)
 	$(CXX) $(CXXFLAGS) $< -Wl,--start-group $(LIB_SUPERVISOR) $(LIB_WARPGRID) $(LIB_CORE) -Wl,--end-group -o $@ $(LDFLAGS)
 
-tests/test_f1_daemon_detach: $(OBJ_DIR)/tests/test_f1_daemon_detach.o $(LIB_DAEMON) $(LIB_VTERM) $(LIB_TUI) $(LIB_STORAGE) $(LIB_RUNTIME) $(LIB_CORE) | $(DAEMON_TARGET)
+tests/test_f1_daemon_detach: $(OBJ_DIR)/tests/test_f1_daemon_detach.o $(LIB_DAEMON) $(LIB_VTERM) $(LIB_TUI) $(LIB_STORAGE) $(RUNTIME_LIBS) $(LIB_CORE) | $(DAEMON_TARGET)
 	$(CXX) $(CXXFLAGS) $< $(DAEMON_LIBS_GROUP) -o $@ $(LDFLAGS)
 
 tests/test_f3c_live_wiring_e2e: $(OBJ_DIR)/tests/test_f3c_live_wiring_e2e.o $(LIB_TUI) $(LIB_VTERM) $(LIB_WARPGRID) $(LIB_STORAGE) $(LIB_DAEMON) $(LIB_SUPERVISOR) $(LIB_WATCHDOG) $(LIB_ECOSYSTEM) $(LIB_RUNTIME) $(LIB_CORE) | $(TARGET) $(DAEMON_TARGET)
@@ -270,11 +271,11 @@ tests/test_f3c_live_wiring_e2e: $(OBJ_DIR)/tests/test_f3c_live_wiring_e2e.o $(LI
 tests/test_f4_watchdog_baseline: $(OBJ_DIR)/tests/test_f4_watchdog_baseline.o $(LIB_WATCHDOG) $(LIB_SUPERVISOR) $(LIB_WARPGRID) $(LIB_CORE) | $(WATCHDOG_TARGET)
 	$(CXX) $(CXXFLAGS) $< $(WATCHDOG_LIBS_GROUP) -o $@ $(LDFLAGS)
 
-tests/test_f5_ecosystem_gamification: $(OBJ_DIR)/tests/test_f5_ecosystem_gamification.o $(LIB_ECOSYSTEM) $(LIB_RUNTIME) $(LIB_CORE)
-	$(CXX) $(CXXFLAGS) $< -Wl,--start-group $(LIB_ECOSYSTEM) $(LIB_RUNTIME) $(LIB_CORE) -Wl,--end-group -o $@ $(LDFLAGS)
+tests/test_f5_ecosystem_gamification: $(OBJ_DIR)/tests/test_f5_ecosystem_gamification.o $(LIB_ECOSYSTEM) $(RUNTIME_LIBS) $(LIB_CORE)
+	$(CXX) $(CXXFLAGS) $< -Wl,--start-group $(LIB_ECOSYSTEM) $(RUNTIME_LIBS) $(LIB_CORE) -Wl,--end-group -o $@ $(LDFLAGS)
 
-tests/test_w6_interactive_tools: $(OBJ_DIR)/tests/test_w6_interactive_tools.o $(LIB_WARPGRID) $(LIB_RUNTIME) $(LIB_CORE)
-	$(CXX) $(CXXFLAGS) $< -Wl,--start-group $(LIB_WARPGRID) $(LIB_RUNTIME) $(LIB_CORE) -Wl,--end-group -o $@ $(LDFLAGS)
+tests/test_w6_interactive_tools: $(OBJ_DIR)/tests/test_w6_interactive_tools.o $(RUNTIME_LIBS) $(LIB_CORE)
+	$(CXX) $(CXXFLAGS) $< -Wl,--start-group $(RUNTIME_LIBS) $(LIB_CORE) -Wl,--end-group -o $@ $(LDFLAGS)
 
 tests/test_w6_live_wiring: $(OBJ_DIR)/tests/test_w6_live_wiring.o $(CLI_LIB_OBJS) $(LIB_TUI) $(LIB_VTERM) $(LIB_WARPGRID) $(LIB_STORAGE) $(LIB_DAEMON) $(LIB_SUPERVISOR) $(LIB_WATCHDOG) $(LIB_ECOSYSTEM) $(LIB_RUNTIME) $(LIB_CORE)
 	$(CXX) $(CXXFLAGS) $< $(CLI_LIB_OBJS) $(ALL_LIBS_GROUP) -o $@ $(LDFLAGS)
@@ -291,20 +292,20 @@ tests/test_p0_cli_session: $(OBJ_DIR)/tests/test_p0_cli_session.o $(CLI_LIB_OBJS
 tests/test_p0_tui_clean: $(OBJ_DIR)/tests/test_p0_tui_clean.o $(CLI_LIB_OBJS) $(LIB_TUI) $(LIB_VTERM) $(LIB_WARPGRID) $(LIB_STORAGE) $(LIB_DAEMON) $(LIB_SUPERVISOR) $(LIB_WATCHDOG) $(LIB_ECOSYSTEM) $(LIB_RUNTIME) $(LIB_CORE)
 	$(CXX) $(CXXFLAGS) $< $(CLI_LIB_OBJS) $(ALL_LIBS_GROUP) -o $@ $(LDFLAGS)
 
-tests/test_p0_e2e_disk_persistence: $(OBJ_DIR)/tests/test_p0_e2e_disk_persistence.o $(LIB_RUNTIME) $(LIB_CORE) | $(TARGET)
-	$(CXX) $(CXXFLAGS) $< -Wl,--start-group $(LIB_RUNTIME) $(LIB_CORE) -Wl,--end-group -o $@ $(LDFLAGS)
+tests/test_p0_e2e_disk_persistence: $(OBJ_DIR)/tests/test_p0_e2e_disk_persistence.o $(RUNTIME_LIBS) $(LIB_CORE) | $(TARGET)
+	$(CXX) $(CXXFLAGS) $< -Wl,--start-group $(RUNTIME_LIBS) $(LIB_CORE) -Wl,--end-group -o $@ $(LDFLAGS)
 
-tests/test_p1_search_pty_subagent: $(OBJ_DIR)/tests/test_p1_search_pty_subagent.o $(LIB_DAEMON) $(LIB_VTERM) $(LIB_TUI) $(LIB_STORAGE) $(LIB_RUNTIME) $(LIB_CORE)
+tests/test_p1_search_pty_subagent: $(OBJ_DIR)/tests/test_p1_search_pty_subagent.o $(LIB_DAEMON) $(LIB_VTERM) $(LIB_TUI) $(LIB_STORAGE) $(RUNTIME_LIBS) $(LIB_CORE)
 	$(CXX) $(CXXFLAGS) $< $(DAEMON_LIBS_GROUP) -o $@ $(LDFLAGS)
 
 tests/test_p1_multiline_tui: $(OBJ_DIR)/tests/test_p1_multiline_tui.o $(CLI_LIB_OBJS) $(LIB_TUI) $(LIB_VTERM) $(LIB_WARPGRID) $(LIB_STORAGE) $(LIB_DAEMON) $(LIB_SUPERVISOR) $(LIB_WATCHDOG) $(LIB_ECOSYSTEM) $(LIB_RUNTIME) $(LIB_CORE)
 	$(CXX) $(CXXFLAGS) $< $(CLI_LIB_OBJS) $(ALL_LIBS_GROUP) -o $@ $(LDFLAGS)
 
-tests/test_p2_sandbox_default: $(OBJ_DIR)/tests/test_p2_sandbox_default.o $(LIB_RUNTIME) $(LIB_CORE) | $(TARGET)
-	$(CXX) $(CXXFLAGS) $< -Wl,--start-group $(LIB_RUNTIME) $(LIB_CORE) -Wl,--end-group -o $@ $(LDFLAGS)
+tests/test_p2_sandbox_default: $(OBJ_DIR)/tests/test_p2_sandbox_default.o $(RUNTIME_LIBS) $(LIB_CORE) | $(TARGET)
+	$(CXX) $(CXXFLAGS) $< -Wl,--start-group $(RUNTIME_LIBS) $(LIB_CORE) -Wl,--end-group -o $@ $(LDFLAGS)
 
-tests/test_collie_compact_tui: $(OBJ_DIR)/tests/test_collie_compact_tui.o $(LIB_TUI) $(LIB_RUNTIME) $(LIB_CORE) | $(TARGET)
-	$(CXX) $(CXXFLAGS) $< -Wl,--start-group $(LIB_TUI) $(LIB_RUNTIME) $(LIB_CORE) -Wl,--end-group -o $@ $(LDFLAGS)
+tests/test_collie_compact_tui: $(OBJ_DIR)/tests/test_collie_compact_tui.o $(LIB_TUI) $(RUNTIME_LIBS) $(LIB_CORE) | $(TARGET)
+	$(CXX) $(CXXFLAGS) $< -Wl,--start-group $(LIB_TUI) $(RUNTIME_LIBS) $(LIB_CORE) -Wl,--end-group -o $@ $(LDFLAGS)
 
 tests/test_collie_serve: $(OBJ_DIR)/tests/test_collie_serve.o $(CLI_LIB_OBJS) $(LIB_TUI) $(LIB_VTERM) $(LIB_WARPGRID) $(LIB_STORAGE) $(LIB_DAEMON) $(LIB_SUPERVISOR) $(LIB_WATCHDOG) $(LIB_ECOSYSTEM) $(LIB_RUNTIME) $(LIB_CORE) | $(TARGET)
 	$(CXX) $(CXXFLAGS) $< $(CLI_LIB_OBJS) $(ALL_LIBS_GROUP) -o $@ $(LDFLAGS)
@@ -438,7 +439,8 @@ test-w7: test-w7-dash test-w7-collie
 
 test-p1-sprint: test-p1-mcp test-p1-tls test-p1-p1c test-p1-tui
 
-test-all: test test-f1 test-w3 test-w4 test-w5 test-w6 test-w7 test-p0 test-p1-sprint test-p2-sprint
+test-all: test test-f1 test-w3 test-w4 test-w5 test-w6 test-w7 test-p0 test-p1-sprint test-p2-sprint \
+          test-collie-compact-tui test-collie-serve
 
 clean:
 	rm -rf build $(TARGET) $(DAEMON_TARGET) $(WATCHDOG_TARGET) $(DASH_TARGET) $(COMPAT) $(TEST_BINS) $(BENCH_BIN)

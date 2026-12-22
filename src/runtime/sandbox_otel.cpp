@@ -262,6 +262,19 @@ void JsonlTraceExporter::enable(const std::string& path) {
     enabled_.store(!output_path_.empty(), std::memory_order_release);
 }
 
+bool JsonlTraceExporter::enable_checked(const std::string& path, std::string& err) {
+    errno = 0;
+    std::ofstream probe(path, std::ios::out | std::ios::app | std::ios::binary);
+    if (!probe.is_open()) {
+        err = "cannot write trace file '" + path + "': " +
+              (errno != 0 ? std::strerror(errno) : "open failed");
+        return false;
+    }
+    probe.close();
+    enable(path);
+    return true;
+}
+
 std::string JsonlTraceExporter::output_path() const {
     std::lock_guard<std::mutex> lk(mu_);
     return output_path_;

@@ -359,7 +359,7 @@ targets = [
     {
         "id": "claude",
         "label": "Claude Code (claude)",
-        "path": "/home/pin/.local/bin/claude",
+        "path": str(Path.home() / ".local/bin/claude"),
         "version_flags": ["--version"],
         "modes": {
             "help": ["--help"],
@@ -370,7 +370,7 @@ targets = [
     {
         "id": "codex",
         "label": "OpenAI Codex (codex)",
-        "path": "/home/pin/.local/bin/codex",
+        "path": str(Path.home() / ".local/bin/codex"),
         "version_flags": ["--version"],
         "modes": {
             "help": ["--help"],
@@ -381,7 +381,7 @@ targets = [
     {
         "id": "agy",
         "label": "Antigravity CLI (agy)",
-        "path": "/home/pin/.local/bin/agy",
+        "path": str(Path.home() / ".local/bin/agy"),
         "version_flags": ["--version"],
         "modes": {
             "help": ["--help"],
@@ -392,7 +392,7 @@ targets = [
     {
         "id": "collie",
         "label": "Collie (collie)",
-        "path": "/home/pin/.local/bin/collie",
+        "path": str(Path.home() / ".local/bin/collie"),
         "version_flags": ["--version"],
         "modes": {
             "help": ["--help"],
@@ -403,7 +403,7 @@ targets = [
     {
         "id": "herdr",
         "label": "Herdr (herdr)",
-        "path": "/home/pin/.local/bin/herdr",
+        "path": str(Path.home() / ".local/bin/herdr"),
         "version_flags": ["--version"],
         "modes": {
             "help": ["--help"],

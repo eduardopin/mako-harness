@@ -908,12 +908,15 @@ LayerEvaluation SupervisorFunnel::eval_l2(const SupervisorTurnEvent& ev, Feature
     std::string repeat_sig_hex;
 
     for (const auto& tc : ev.tool_calls) {
-        if (tc.is_write) turn_had_write = true;
+        if (tc.is_write) {
+            turn_had_write = true;
+            turn_had_pass_test = false;
+        }
         const bool is_readonly = is_readonly_tool_call(tc);
         if (is_readonly) turn_had_read = true;
         if (tc.is_test) {
             turn_had_test = true;
-            if (tc.has_exit_code && tc.exit_code == 0) turn_had_pass_test = true;
+            turn_had_pass_test = tc.has_exit_code && tc.exit_code == 0;
         }
 
         const std::string canon = !tc.canonical_args.empty()

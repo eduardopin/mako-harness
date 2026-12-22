@@ -165,7 +165,7 @@ void render_left_bottom_cockpit(Screen& scr, const WorkbenchState& st, const Rec
     // Rows 1-3: CTX / EFF / TOT, each a full-width bar with its numbers inside
     y = draw_token_bars(scr, t, c, ix, y, iw, y_end);
 
-    // Row 4: Verdict (OK / COMPACTAR / HANDOFF / LOOP! (Nx)) + Zone badge
+    // Row 4: Verdict (OK / COMPACT / HANDOFF / LOOP! (Nx)) + Zone badge
     if (y < y_end) {
         std::string vstr = format_verdict_badge(c);
         std::string zstr = zone_name(c.zone);
@@ -680,7 +680,7 @@ void render_agentcenter_mini(Screen& scr, const WorkbenchState& st, const Workbe
 
     // 1. Machine Health: RAM (used/total GB), Load (1m), PSI (OK/WARN/STALL)
     if (y < y_end) {
-        scr.draw_text(ix, y++, iw, "SAUDE DA MAQUINA", t.cyan, t.bg_sidebar, true);
+        scr.draw_text(ix, y++, iw, "SYSTEM HEALTH", t.cyan, t.bg_sidebar, true);
     }
     if (y < y_end) {
         if (c.machine.available && c.machine.mem_total_bytes > 0) {
@@ -712,7 +712,7 @@ void render_agentcenter_mini(Screen& scr, const WorkbenchState& st, const Workbe
 
     // 2. Active Pane Economics
     if (y < y_end) {
-        scr.draw_text(ix, y++, iw, "ECONOMIA DA PANE", t.cyan, t.bg_sidebar, true);
+        scr.draw_text(ix, y++, iw, "PANE USAGE", t.cyan, t.bg_sidebar, true);
     }
     if (y < y_end) {
         std::string vstr = format_verdict_badge(c);
@@ -744,13 +744,13 @@ void render_agentcenter_mini(Screen& scr, const WorkbenchState& st, const Workbe
 
     if (y < y_end) scr.draw_hline(ix, y++, iw, "─", t.border, t.bg_sidebar);
 
-    // 3. Top Insights (up to 4 findings or "Tudo saudavel")
+    // 3. Top Insights (up to 4 findings or "All healthy")
     if (y < y_end) {
         scr.draw_text(ix, y++, iw, "INSIGHTS (TOP 4)", t.cyan, t.bg_sidebar, true);
     }
     if (st.insights.empty()) {
         if (y < y_end) {
-            scr.draw_text(ix, y++, iw, "✓ Tudo saudavel", t.green, t.bg_sidebar, true);
+            scr.draw_text(ix, y++, iw, "✓ All healthy", t.green, t.bg_sidebar, true);
         }
     } else {
         int shown = 0;
@@ -772,7 +772,7 @@ void render_agentcenter_mini(Screen& scr, const WorkbenchState& st, const Workbe
 
     // 4. Per-Space/Pane 30m Burn Ranking (Top 4)
     if (y < y_end) {
-        scr.draw_text(ix, y++, iw, "RANKING BURN 30m", t.cyan, t.bg_sidebar, true);
+        scr.draw_text(ix, y++, iw, "TOKEN USAGE (30m)", t.cyan, t.bg_sidebar, true);
     }
     struct BurnItem {
         std::string label;
@@ -810,7 +810,7 @@ void render_agentcenter_mini(Screen& scr, const WorkbenchState& st, const Workbe
         scr.fill_rect(L.ac_close_footer_rect.x, L.ac_close_footer_rect.y,
                       L.ac_close_footer_rect.w, 1, t.bg_panel, t.fg_bright);
         scr.draw_text(L.ac_close_footer_rect.x, L.ac_close_footer_rect.y, L.ac_close_footer_rect.w,
-                      "[▸] Fechar (0% CPU)", t.green, t.bg_panel, true);
+                      "[▸] Close (0% CPU)", t.green, t.bg_panel, true);
     }
 }
 

@@ -184,7 +184,8 @@ struct CockpitSnapshot {
     uint64_t total_reread_tokens  = 0; // prefill tokens paid without cache hit
     uint64_t total_cached_tokens  = 0;
     uint64_t total_output_tokens  = 0;
-    float    cache_hit_pct        = 100.0f;
+    float    cache_hit_pct        = 0.0f;
+    bool     usage_measured       = false; // true once a server reported usage; until then cache_hit_pct is not a measurement
     float    burn_tok_per_min     = 0.0f;
     std::vector<float> burn_sparkline; // recent buckets for TUI sparkline
 
@@ -536,6 +537,7 @@ struct UsageStats {
     uint32_t completion_tokens = 0;
     float    decode_tok_s      = 0.0f;
     float    prefill_tok_s     = 0.0f;
+    bool     measured          = true;  // false: the server sent no usage, token counts are estimates
 };
 
 struct ProviderChunk {

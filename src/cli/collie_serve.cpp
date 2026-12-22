@@ -851,8 +851,10 @@ CollieHeadlessHost::create_pane_runtime(const std::string& space_id,
         provider = create_provider_for_profile(resolved_prof);
     }
 
+    pcfg.resume_session_id = pane_id;
     auto engine = std::make_unique<AgentEngine>(pcfg, std::move(provider));
     engine->set_execution_mode(pcfg.execution_mode);
+    if (!opts_.trace_path.empty()) engine->trace_exporter().enable(opts_.trace_path);
     engine->apply_model_token_budget();
 
     if (has_profile) {
@@ -1395,6 +1397,10 @@ void CollieHeadlessHost::run_one_turn(const std::shared_ptr<PaneRuntime>& rt,
     } else if (!res.ok && !is_cancelled()) {
         const std::string nid = next_notice_id();
         space_mgr_.upsert_pane_item(pane_id, nid, "notice", "[error] " + res.error, /*partial=*/false);
+    }
+
+    if (!res.supervisor_alert.empty()) {
+        space_mgr_.upsert_pane_item(pane_id, next_notice_id(), "notice", res.supervisor_alert, /*partial=*/false);
     }
 
     // 4. Persist assistant turn to SQLite MakoStore using the exact live reply item_id (H4)
@@ -2006,6 +2012,7 @@ void print_collie_serve_help() {
         "  --collie-http <host:port>   Loopback HTTP bind (requires --collie-token)\n"
         "  --collie-token <secret>     Bearer token for --collie-http\n"
         "  --db <path>                 SQLite MakoStore path (default: $XDG_STATE_HOME/mako/mako.db)\n"
+        "  --trace <jsonl_path>        Write one JSONL span per LLM request (the directory must exist)\n"
         "  --host-name <name>          Collie host display name (default: mako)\n"
         "  --auto-approve, --yolo      Auto-approve workspace edits & safe shell commands\n"
         "  --safe-mode                 Require explicit mobile approval for mutating tools\n"
@@ -2033,6 +2040,14 @@ int run_collie_serve_subcommand(const CliOptions& opts,
     sopts.http_bind    = !opts.collie_http.empty() ? opts.collie_http : base_cfg.collie_http_bind;
     sopts.bearer_token = !opts.collie_token.empty() ? opts.collie_token : base_cfg.collie_bearer_token;
     sopts.db_path      = opts.db_path;
+    sopts.trace_path   = opts.trace_path;
+    if (!sopts.trace_path.empty()) {
+        std::string trace_err;
+        if (!JsonlTraceExporter().enable_checked(sopts.trace_path, trace_err)) {
+            std::fprintf(stderr, "[mako-collie] --trace: %s\n", trace_err.c_str());
+            return 1;
+        }
+    }
     sopts.base_cfg     = base_cfg;
     sopts.auto_approve = opts.auto_approve;
     sopts.safe_mode    = opts.safe_mode;

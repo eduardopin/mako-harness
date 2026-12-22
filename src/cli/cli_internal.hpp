@@ -5,6 +5,7 @@
 #include "harness/config.hpp"
 #include "harness/profiles.hpp"
 #include "harness/provider.hpp"
+#include "harness/shell_safety.hpp"
 #include "harness/types.hpp"
 
 #include <cstdint>
@@ -152,11 +153,13 @@ struct DirectShellPlan {
     std::string       reason;
 };
 
-bool is_destructive_shell_command(const std::string& cmd);
-bool is_readonly_shell_command(const std::string& cmd);
+// Shared with the agent's run_command gate (harness/shell_safety.hpp)
+using wh::is_destructive_shell_command;
+using wh::is_readonly_shell_command;
 DirectShellPlan classify_direct_shell_command(const std::string& raw_cmd,
                                               wh::AgentExecutionMode exec_mode,
-                                              wh::SecurityMode security_mode);
+                                              wh::SecurityMode security_mode,
+                                              bool terminal_input = false);
 
 // Quick / Subcommand / Headless modes (implemented in cli_subcommands.cpp)
 int run_skills_mode(const std::string& workspace);

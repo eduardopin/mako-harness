@@ -26,11 +26,13 @@
 #include "provider.hpp"
 #include "sandbox_otel.hpp"
 #include "skills_agents.hpp"
+#include "supervisor/supervisor_funnel.hpp"
 #include "tokenizer.hpp"
 #include "tools.hpp"
 #include "types.hpp"
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -39,6 +41,9 @@
 #include <vector>
 
 namespace wh {
+
+enum class TurnStopReason { Completed, MaxToolRounds, LoopGuardWrapup, Cancelled, Error };
+const char* turn_stop_reason_name(TurnStopReason reason) noexcept;
 
 struct AgentTurnCallbacks {
     std::function<void(const std::string& delta)>           on_content_delta;
@@ -67,6 +72,11 @@ public:
         bool        handoff_triggered = false;
         bool        hit_max_rounds = false;
         CockpitSnapshot cockpit;
+        // Unlike hit_max_rounds, stop_reason also identifies a successful forced summary.
+        TurnStopReason stop_reason = TurnStopReason::Completed;
+        supervisor::SupervisorDecision supervisor_verdict;
+        std::string supervisor_alert;
+        bool last_test_passed_after_edit = false;
     };
 
     struct SubagentRunSummary {
@@ -98,6 +108,7 @@ public:
     const HarnessConfig& config() const { return cfg_; }
     FastTokenizer&       tokenizer()    { return tokenizer_; }
     CockpitEngine&       cockpit()      { return cockpit_; }
+    const supervisor::SupervisorFunnel& supervisor_funnel() const { return supervisor_funnel_; }
     PrefixCacheGuardian& guardian()     { return guardian_; }
     GroundTruthLedger&   ledger()       { return ledger_; }
     SovereignMemoryStore&       memory()       { return memory_; }
@@ -149,7 +160,8 @@ public:
     TokenBudgetPlan apply_model_token_budget(uint32_t user_hard_override = 0, uint32_t user_eff_override = 0);
 
     // On-demand telemetry: collect_machine_metrics defaults to FALSE so AgentCenter consumes 0% CPU when closed!
-    void poll_warpgrid_status(bool collect_machine_metrics = false);
+    void poll_warpgrid_status(bool collect_machine_metrics = false,
+                              warpgrid::WarpGridSnapshot* snapshot = nullptr);
 
     // Vision capability of the ACTIVE endpoint+model (learned from WarpGrid /status vision_enabled
     // or from an HTTP 400 vision rejection). Switching endpoint/model resets it automatically.
@@ -215,6 +227,9 @@ public:
                                                       const TurnCallbacks& cb = {});
 
 private:
+    TurnResult run_tool_rounds(const std::string& user_prompt, const TurnCallbacks& cb,
+                               int max_tool_rounds, bool preview_edits,
+                               supervisor::SupervisorTurnEvent& event);
     static int64_t now_ms();
     void freeze_default_prefix();
     void refresh_context_count();
@@ -222,6 +237,8 @@ private:
     HarnessConfig                cfg_;
     FastTokenizer                tokenizer_;
     CockpitEngine                cockpit_;
+    supervisor::SupervisorFunnel supervisor_funnel_;
+    std::chrono::steady_clock::time_point supervisor_start_;
     PrefixCacheGuardian          guardian_;
     GroundTruthLedger            ledger_;
     SovereignMemoryStore         memory_;

@@ -1568,7 +1568,7 @@ bool SpaceManager::load_spaces_json(const std::string& json_str) {
                     p.cockpit.total_reread_tokens = static_cast<uint64_t>(std::max<int64_t>(0, cj.get("total_reread_tokens").as_int(0)));
                     p.cockpit.total_cached_tokens = static_cast<uint64_t>(std::max<int64_t>(0, cj.get("total_cached_tokens").as_int(0)));
                     p.cockpit.total_output_tokens = static_cast<uint64_t>(std::max<int64_t>(0, cj.get("total_output_tokens").as_int(0)));
-                    p.cockpit.cache_hit_pct       = static_cast<float>(cj.get("cache_hit_pct").as_num(100.0));
+                    p.cockpit.cache_hit_pct       = static_cast<float>(cj.get("cache_hit_pct").as_num(0.0));
                     p.cockpit.burn_tok_per_min    = static_cast<float>(cj.get("burn_tok_per_min").as_num(0.0));
                     p.cockpit.warpgrid_connected  = cj.get("warpgrid_connected").as_bool(false);
                     p.cockpit.backend_name        = cj.get("backend_name").as_str();
@@ -1698,7 +1698,7 @@ void SpaceManager::populate_demo_spaces() {
         Space sp;
         sp.id             = next_space_id_locked();
         sp.name           = "warpgrid";
-        sp.repo_path      = "/home/pin/projects/warpgrid";
+        sp.repo_path      = "/workspace/warpgrid";
         sp.branch         = "main";
         sp.expanded       = true;
         sp.modified_count = 4;
@@ -1769,7 +1769,7 @@ void SpaceManager::populate_demo_spaces() {
         Space sp;
         sp.id             = next_space_id_locked();
         sp.name           = "warp-harness";
-        sp.repo_path      = "/home/pin/projects/warp-harness";
+        sp.repo_path      = "/workspace/warp-harness";
         sp.branch         = "main";
         sp.expanded       = true;
         sp.modified_count = 6;
@@ -1833,7 +1833,7 @@ void SpaceManager::populate_demo_spaces() {
         Space sp;
         sp.id             = next_space_id_locked();
         sp.name           = "letsappmeet";
-        sp.repo_path      = "/home/pin/projects/letsappmeet";
+        sp.repo_path      = "/workspace/letsappmeet";
         sp.branch         = "fix/db-tls-01";
         sp.expanded       = false;
         sp.modified_count = 2;

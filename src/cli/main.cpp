@@ -61,6 +61,7 @@ int main(int argc, char** argv) {
                 }
                 else if (a == "--auto-approve" || a == "--yolo") { opts.auto_approve = true; }
                 else if (a == "--db" && i + 1 < argc) { opts.db_path = argv[++i]; }
+                else if (a == "--trace" && i + 1 < argc) { opts.trace_path = argv[++i]; }
                 else if (a == "--warpgrid-ctrl" && i + 1 < argc) opts.warpgrid_ctrl_socket = argv[++i];
                 else if (a == "--restricted") opts.restricted_mode = true;
                 else if (a == "--safe-mode") opts.safe_mode = true;

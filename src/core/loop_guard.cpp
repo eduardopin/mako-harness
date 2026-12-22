@@ -256,14 +256,25 @@ std::string shell_command_template(std::string_view cmd) {
 LoopGuard::RoundVerdict LoopGuard::observe_round(const std::vector<ToolCall>& calls) {
     bool progressed = false;
     bool inspected  = false;
+    bool comparable = !calls.empty();
     std::vector<std::string> templates;
     for (const auto& c : calls) {
         const CallEffect e = effect_of(c);
         progressed |= (e == CallEffect::Progress);
         inspected  |= (e == CallEffect::Inspect);
+        comparable &= (e == CallEffect::Inspect || c.name == "run_command" ||
+                       (e == CallEffect::Neutral && c.name != "update_steps"));
         if (e == CallEffect::Inspect) {
             templates.push_back(c.name == "run_command" ? shell_command_template(shell_command_of(c)) : std::string{});
         }
+    }
+
+    // Compare complete, ordered batches so parallel reads count as one round.
+    round_results_.clear();
+    results_pending_ = comparable ? calls.size() : 0;
+    if (!comparable) {
+        identical_rounds_ = 0;
+        last_results_.clear();
     }
 
     RoundVerdict v;
@@ -308,7 +319,15 @@ std::string LoopGuard::observe_result(const ToolCall& call, const std::string& o
     const std::string canonical =
         Json::try_parse(call.arguments_json, args) ? args.dump() : call.arguments_json;
     const std::string sig = call.name + '\n' + Sha256::hash_hex(canonical, 32) + '\n' +
-                            Sha256::hash_hex(output, 32);
+                            std::to_string(exit_code) + '\n' + Sha256::hash_hex(output, 32);
+
+    if (results_pending_ > 0) {
+        round_results_ += sig + '\n';
+        if (--results_pending_ == 0) {
+            identical_rounds_ = round_results_ == last_results_ ? identical_rounds_ + 1 : 1;
+            last_results_ = std::move(round_results_);
+        }
+    }
 
     const auto it          = seen_results_.find(sig);
     const uint32_t strikes = (it == seen_results_.end() ? 0u : it->second) + 1u;

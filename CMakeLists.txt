@@ -50,7 +50,7 @@ add_library(mako_core STATIC ${MAKO_CORE_SRCS})
 target_link_libraries(mako_core PUBLIC mako_compile_opts)
 
 add_library(mako_runtime STATIC ${MAKO_RUNTIME_SRCS})
-target_link_libraries(mako_runtime PUBLIC mako_core)
+target_link_libraries(mako_runtime PUBLIC mako_supervisor mako_core)
 
 add_library(mako_tui STATIC ${MAKO_TUI_SRCS})
 target_link_libraries(mako_tui PUBLIC mako_core mako_runtime)
@@ -214,6 +214,9 @@ endif()
 add_test(NAME test_p1_multiline_tui COMMAND test_p1_multiline_tui)
 
 if(UNIX)
+    wh_add_test_target(test_collie_compact_tui tests/test_collie_compact_tui.cpp)
+    add_dependencies(test_collie_compact_tui mako)
+
     add_executable(test_w7_collie_integration tests/test_w7_collie_integration.cpp ${MAKO_CLI_LIB_SRCS})
     if(NOT APPLE)
         target_link_libraries(test_w7_collie_integration PRIVATE mako_tui mako_vterm mako_warpgrid mako_storage mako_daemon_lib mako_supervisor mako_watchdog_lib mako_ecosystem mako_runtime mako_core)

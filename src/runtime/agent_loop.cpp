@@ -564,6 +564,48 @@ bool is_parallel_read_only_tool(const std::string& name) {
            name == "lsp_symbols";
 }
 
+void record_supervisor_result(supervisor::SupervisorTurnEvent& event, const ToolCall& tc,
+                              const ToolResult& tr, const FileDiff& diff, bool preview_edits) {
+    auto& rec = event.tool_calls.emplace_back();
+    rec.tool_name = tc.name;
+    rec.raw_args = tc.arguments_json;
+    rec.has_exit_code = true;
+    rec.exit_code = tr.exit_code;
+    Json args;
+    rec.is_json_malformed = !tc.arguments_json.empty() &&
+                            (!Json::try_parse(tc.arguments_json, args) || !args.is_object());
+    for (const char* key : {"path", "file_path", "file", "dir"}) {
+        rec.target_path = args.get(key).as_str();
+        if (!rec.target_path.empty()) break;
+    }
+    rec.is_read = is_parallel_read_only_tool(tc.name);
+    rec.is_write = !preview_edits && tr.exit_code == 0 &&
+                   (tc.name == "write_file" || tc.name == "edit_file" || tc.name == "edit_file_hashline");
+    auto& evidence = event.evidence;
+    if (rec.is_write) {
+        if (diff.applied) rec.content_hash = Sha256::hash_hex(diff.after_content, 32);
+        evidence.git_tree_changed = true;
+        ++evidence.edits_since_start;
+        if (!rec.target_path.empty()) evidence.touched_files.push_back(rec.target_path);
+        // Keep the exit code for diagnostics, but the earlier green result no longer verifies this tree.
+        evidence.last_test_after_last_edit = false;
+    } else if (tc.name == "run_command") {
+        // command_hint is only set on dispatch. L1 still inspects denied commands via raw_args.
+        rec.command = tr.command_hint;
+        rec.is_read = is_inspection_shell_command(rec.command);
+        // Successful inspections (e.g. cat tests/foo) cannot clear a failure or validate an edit.
+        const auto cmd = trim_ws_copy(rec.command);
+        rec.is_test = !cmd.empty() && (!rec.is_read || tr.exit_code != 0 || cmd == "true" ||
+                                      cmd.starts_with("test ") || cmd.starts_with("[ "));
+        if (rec.is_test) {
+            evidence.has_test_run = true;
+            ++evidence.tests_run_since_start;
+            evidence.last_test_exit_code = tr.exit_code;
+            evidence.last_test_after_last_edit = true;
+        }
+    }
+}
+
 thread_local int g_mako_subagent_depth = 0;
 
 struct SubagentDepthGuard {
@@ -720,12 +762,13 @@ void AgentEngine::set_workspace_dir(const std::string& new_dir) {
     tools_.set_discovered_skills(skills_);
 }
 
-void AgentEngine::poll_warpgrid_status(bool collect_machine_metrics) {
+void AgentEngine::poll_warpgrid_status(bool collect_machine_metrics, warpgrid::WarpGridSnapshot* snapshot) {
     if (collect_machine_metrics) {
         cockpit_.update_machine_health(sample_machine_health());
         auto hage = handoff_index_.lookup(cfg_.workspace_dir);
         cockpit_.set_handoff_age(hage.age_min, is_handoff_due(cockpit_.snapshot(), hage));
     }
+    if (snapshot) snapshot->online = false;
     if (!provider_) return;
     std::string status_json;
     if (provider_->poll_status(cfg_, status_json) && !status_json.empty()) {
@@ -770,6 +813,7 @@ void AgentEngine::poll_warpgrid_status(bool collect_machine_metrics) {
                     root["backend"] = rp.get("weight_format").as_str();
                 }
             }
+            if (snapshot) (void)warpgrid::parse_warpgrid_snapshot(root, *snapshot);
             cockpit_.update_from_warpgrid_status(root.dump());
             // Mirror tightened HiCache safe ceiling back into cfg_.ctx_effective_limit
             const auto hsnap = cockpit_.snapshot();
@@ -1056,10 +1100,75 @@ PickupResult AgentEngine::auto_pickup_latest_handoff(bool inject_into_history) {
     return pk;
 }
 
+const char* turn_stop_reason_name(TurnStopReason reason) noexcept {
+    switch (reason) {
+        case TurnStopReason::Completed:       return "Completed";
+        case TurnStopReason::MaxToolRounds:   return "MaxToolRounds";
+        case TurnStopReason::LoopGuardWrapup: return "LoopGuardWrapup";
+        case TurnStopReason::Cancelled:       return "Cancelled";
+        case TurnStopReason::Error:           return "Error";
+    }
+    return "Error";
+}
+
 AgentEngine::TurnResult AgentEngine::run_turn(const std::string& user_prompt,
                                               const TurnCallbacks& cb,
                                               int max_tool_rounds,
                                               bool preview_edits) {
+    std::error_code ec;
+    const auto root = std::filesystem::weakly_canonical(cfg_.workspace_dir.empty() ? "." : cfg_.workspace_dir, ec);
+    const std::string workspace = ec ? cfg_.workspace_dir : root.string();
+    const std::string session_id = cfg_.resume_session_id.empty()
+        ? "workspace-" + Sha256::hash_hex(workspace, 16) : cfg_.resume_session_id;
+    const auto& ctx = supervisor_funnel_.context();
+    if (ctx.session_id != session_id || ctx.workspace_root != workspace) {
+        supervisor::SessionContextMeta meta;
+        meta.session_id = meta.trajectory_id = session_id;
+        meta.workspace_root = workspace;
+        meta.allowed_scope_paths.push_back(workspace);
+        meta.objective_text = user_prompt;
+        supervisor_funnel_.begin_session(std::move(meta));
+        supervisor_start_ = std::chrono::steady_clock::now();
+    }
+
+    // One exit for supervision, including cancellation, provider errors and forced wrap-ups.
+    const auto before = cockpit_.snapshot();
+    supervisor::SupervisorTurnEvent ev;
+    auto res = run_tool_rounds(user_prompt, cb, max_tool_rounds, preview_edits, ev);
+    if (!res.ok) {
+        res.stop_reason = cb.cancel_flag && cb.cancel_flag->load(std::memory_order_relaxed)
+                            ? TurnStopReason::Cancelled : TurnStopReason::Error;
+    }
+    ev.turn_index = turn_index_;
+    ev.elapsed_wall_sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - supervisor_start_).count();
+    ev.input_tokens = res.cockpit.total_reread_tokens - before.total_reread_tokens;
+    ev.cache_read_tokens = res.cockpit.total_cached_tokens - before.total_cached_tokens;
+    ev.output_tokens = res.cockpit.total_output_tokens - before.total_output_tokens;
+    ev.cumulative_cost_usd = res.cockpit.session_cost_usd;
+    ev.assistant_text = res.assistant_text;
+    ev.just_compacted = res.handoff_triggered;
+    if (res.ok && ev.tool_calls.empty() && ev.assistant_text.size() >= 80) ev.delta_progress = 0.6;
+    ev.has_warpgrid = ev.warpgrid.online;
+    res.last_test_passed_after_edit = ev.evidence.last_test_after_last_edit && ev.evidence.last_test_exit_code == 0;
+    res.supervisor_verdict = supervisor_funnel_.evaluate(ev);
+    const auto& dec = res.supervisor_verdict;
+    const auto& l5 = dec.layers[4];
+    if (dec.is_alert() || l5.triggered) {
+        res.supervisor_alert = "[⚠ Supervisor " + std::string(supervisor::layer_name(dec.triggered_layer)) +
+                               "] " + dec.reason;
+        // L7 selects only the highest score. Preserve an independent L5 mismatch as well.
+        if (l5.triggered && dec.triggered_layer != l5.layer) res.supervisor_alert += " | " + l5.reason;
+        if (cb.on_log) cb.on_log("[supervisor] " + std::string(supervisor::action_name(dec.action)) +
+                                 " " + dec.signal_code + " " + res.supervisor_alert);
+    }
+    return res;
+}
+
+AgentEngine::TurnResult AgentEngine::run_tool_rounds(const std::string& user_prompt,
+                                                     const TurnCallbacks& cb,
+                                                     int max_tool_rounds,
+                                                     bool preview_edits,
+                                                     supervisor::SupervisorTurnEvent& event) {
     TurnResult res;
     ++turn_index_;
 
@@ -1077,7 +1186,7 @@ AgentEngine::TurnResult AgentEngine::run_turn(const std::string& user_prompt,
     const bool slim_local_turn = is_live_local_warpgrid(cfg_, provider_);
     if (slim_local_turn) {
         // Refresh live WarpGrid HiCache telemetry BEFORE deciding compaction/handoff
-        poll_warpgrid_status(false);
+        poll_warpgrid_status(false, &event.warpgrid);
     }
     // Pre-flight vision guard: the active checkpoint is known to be text-only, so image attachments
     // become a short text notice in history (never sent as image_url, never re-sent later).
@@ -1345,6 +1454,7 @@ AgentEngine::TurnResult AgentEngine::run_turn(const std::string& user_prompt,
             cockpit_.should_auto_handoff(cfg_.auto_handoff_effective_pct, cfg_.hicache_handoff_pct)) {
             auto pkt = trigger_handoff(cb, due_to_hicache);
             res.handoff_triggered = true;
+            event.post_compaction_summary = pkt.smol_summary;
             if (cb.on_log) {
                 if (due_to_hicache) {
                     cb.on_log("[HiCache-N2] KV " + std::to_string(static_cast<int>(hc_snap.hicache_usage_pct + 0.5f)) +
@@ -1370,9 +1480,10 @@ AgentEngine::TurnResult AgentEngine::run_turn(const std::string& user_prompt,
             dyn_tail = trunc_recovery_nudge;
             trunc_recovery_nudge.clear();
         }
-        const bool at_round_cap = tool_batches_executed > 0 && round == effective_max_rounds;
+        const bool at_round_cap = !force_final_wrapup && tool_batches_executed > 0 && round == effective_max_rounds;
         const bool wrapup_round = force_final_wrapup || at_round_cap;
         if (wrapup_round) {
+            res.stop_reason = force_final_wrapup ? TurnStopReason::LoopGuardWrapup : TurnStopReason::MaxToolRounds;
             dyn_tail = std::string("[MAKO:WRAP_UP] ") +
                        (at_round_cap ? "Limite de rodadas de tools atingido. "
                                      : "Inspecao repetitiva sem progresso: tools encerradas neste turno. ") +
@@ -1463,6 +1574,7 @@ AgentEngine::TurnResult AgentEngine::run_turn(const std::string& user_prompt,
             const bool hc_trigger = hicache_ceiling_active || exceeds_hicache_safe;
             auto pkt = trigger_handoff(cb, hc_trigger);
             res.handoff_triggered = true;
+            event.post_compaction_summary = pkt.smol_summary;
             if (cb.on_log) {
                 cb.on_log(std::string(hc_trigger ? "[HiCache-preflight] " : "[N2-preflight] ") +
                           "contexto proximo do teto (" + std::to_string(est_prompt_tokens) +
@@ -1482,6 +1594,7 @@ AgentEngine::TurnResult AgentEngine::run_turn(const std::string& user_prompt,
                         static_cast<uint64_t>(full_pkt.prev_ctx_tokens - full_pkt.new_ctx_tokens));
                 }
                 cockpit_.record_handoff(hc_trigger);
+                event.post_compaction_summary = full_pkt.smol_summary;
                 (void)hooks_.run_on_handoff(full_pkt);
                 refresh_context_count();
                 if (cb.on_log) {
@@ -1525,6 +1638,26 @@ AgentEngine::TurnResult AgentEngine::run_turn(const std::string& user_prompt,
         }
 
         const int64_t span_start_ms = now_ms();
+        // One span per LLM request, including the ones that fail, are cancelled or get retried.
+        auto record_llm_span = [&](bool span_ok, uint32_t est_completion_tokens, const std::string& span_error) {
+            if (!trace_exporter_.is_enabled()) return;
+            const auto snap = cockpit_.snapshot();
+            TraceSpan sp;
+            sp.trace_id          = trace_id_.empty() ? (trace_id_ = generate_trace_id()) : trace_id_;
+            sp.span_id           = generate_span_id();
+            sp.name              = "mako.llm.turn";
+            sp.model             = cfg_.model_name;
+            sp.profile_id        = snap.active_profile_id;
+            sp.start_ms          = span_start_ms;
+            sp.end_ms            = now_ms();
+            sp.prompt_tokens     = got_usage ? last_usage.prompt_tokens : est_prompt_tokens;
+            sp.cached_tokens     = got_usage ? last_usage.cached_tokens : 0;
+            sp.completion_tokens = got_usage ? last_usage.completion_tokens : est_completion_tokens;
+            sp.verdict           = verdict_name(snap.verdict);
+            sp.ok                = span_ok;
+            sp.error             = span_error;
+            trace_exporter_.record_span(sp);
+        };
 
         if (cb.cancel_flag && cb.cancel_flag->load(std::memory_order_relaxed)) {
             res.ok = false;
@@ -1654,6 +1787,11 @@ AgentEngine::TurnResult AgentEngine::run_turn(const std::string& user_prompt,
                 err);
         }
 
+        const bool cancelled = cb.cancel_flag && cb.cancel_flag->load(std::memory_order_relaxed);
+        if (!ok || cancelled) {
+            record_llm_span(false, tokenizer_.count_tokens(acc_reasoning + acc_content),
+                            cancelled ? "Cancelled by user" : (err.empty() ? "provider request failed" : err));
+        }
         if (!ok) {
             // Universal vision-rejection recovery (any backend, no /status needed): the server refused
             // image input. Strip image refs from EVERY user message in history so the session is never
@@ -1682,6 +1820,7 @@ AgentEngine::TurnResult AgentEngine::run_turn(const std::string& user_prompt,
                 auto full_pkt = compactor_.perform_auto_handoff(
                     history_, ledger_, guardian_.frozen_token_count(), count_fn, nullptr, cfg_);
                 cockpit_.record_handoff();
+                event.post_compaction_summary = full_pkt.smol_summary;
                 (void)hooks_.run_on_handoff(full_pkt);
                 refresh_context_count();
                 res.handoff_triggered = true;
@@ -1702,7 +1841,7 @@ AgentEngine::TurnResult AgentEngine::run_turn(const std::string& user_prompt,
             res.cockpit = cockpit_.snapshot();
             return res;
         }
-        if (cb.cancel_flag && cb.cancel_flag->load(std::memory_order_relaxed)) {
+        if (cancelled) {
             res.ok = false;
             res.error = "Cancelled by user";
             res.cockpit = cockpit_.snapshot();
@@ -1737,7 +1876,7 @@ AgentEngine::TurnResult AgentEngine::run_turn(const std::string& user_prompt,
              (prompt_requires_tool_action(user_prompt, execution_mode_) ||
               assistant_claimed_action_without_tools(acc_content)));
         const bool reached_round_cap_before_batch =
-            (!acc_calls.empty() && tool_batches_executed >= effective_max_rounds);
+            (!force_final_wrapup && !acc_calls.empty() && tool_batches_executed >= effective_max_rounds);
         // A wrap-up round must end in text: ignore stray tool calls and never return an empty answer.
         const bool wrapup_without_answer =
             (wrapup_round && !loop_stop_failure && !empty_truncated_failure &&
@@ -1803,6 +1942,8 @@ AgentEngine::TurnResult AgentEngine::run_turn(const std::string& user_prompt,
             am_tokens = tokenizer_.count_tokens(acc_reasoning);
         }
 
+        // Completion usage already includes reasoning. Supply text to L3 without charging L1 twice.
+        event.thinking_text += acc_reasoning;
         if (got_usage) {
             if (last_usage.prompt_tokens > 0) {
                 tokenizer_.reconcile_usage(est_prompt_tokens, last_usage.prompt_tokens);
@@ -1811,11 +1952,12 @@ AgentEngine::TurnResult AgentEngine::run_turn(const std::string& user_prompt,
         } else {
             UsageStats synth;
             synth.prompt_tokens     = est_prompt_tokens;
-            synth.cached_tokens     = guardian_.frozen_token_count();
+            synth.cached_tokens     = 0; // the server reported nothing; a frozen prefix is not a cache hit
+            synth.measured          = false;
             synth.completion_tokens = am_tokens;
             cockpit_.record_turn_usage(synth, now_ms());
         }
-        poll_warpgrid_status();
+        poll_warpgrid_status(false, &event.warpgrid);
         refresh_context_count();
         // The server's token count is authoritative in both directions (it also drops after compaction).
         if (got_usage && last_usage.prompt_tokens > 0) {
@@ -1823,22 +1965,10 @@ AgentEngine::TurnResult AgentEngine::run_turn(const std::string& user_prompt,
             cockpit_.record_context_tokens(server_ctx_tokens);
         }
         const auto turn_snap = cockpit_.snapshot();
-        if (trace_exporter_.is_enabled()) {
-            TraceSpan sp;
-            sp.trace_id          = trace_id_.empty() ? (trace_id_ = generate_trace_id()) : trace_id_;
-            sp.span_id           = generate_span_id();
-            sp.name              = "mako.llm.turn";
-            sp.model             = cfg_.model_name;
-            sp.profile_id        = turn_snap.active_profile_id;
-            sp.start_ms          = span_start_ms;
-            sp.end_ms            = now_ms();
-            sp.prompt_tokens     = got_usage ? last_usage.prompt_tokens : est_prompt_tokens;
-            sp.cached_tokens     = got_usage ? last_usage.cached_tokens : guardian_.frozen_token_count();
-            sp.completion_tokens = got_usage ? last_usage.completion_tokens : am_tokens;
-            sp.verdict           = verdict_name(turn_snap.verdict);
-            sp.ok                = !empty_truncated_failure && !loop_stop_failure;
-            trace_exporter_.record_span(sp);
-        }
+        record_llm_span(!empty_truncated_failure && !loop_stop_failure, am_tokens,
+                        loop_stop_failure         ? "repetition loop stopped by the server"
+                        : empty_truncated_failure ? "output truncated before any answer"
+                                                  : "");
         if (cb.on_cockpit_update) cb.on_cockpit_update(turn_snap);
 
         if (loop_stop_failure) {
@@ -1947,6 +2077,7 @@ AgentEngine::TurnResult AgentEngine::run_turn(const std::string& user_prompt,
 
         if (stop_without_batch) {
             res.hit_max_rounds      = reached_round_cap_before_batch || at_round_cap;
+            if (res.hit_max_rounds) res.stop_reason = TurnStopReason::MaxToolRounds;
             res.full_assistant_text = accumulated_assistant_text;
             res.assistant_text      = accumulated_assistant_text;
             res.cockpit             = cockpit_.snapshot();
@@ -2064,10 +2195,27 @@ AgentEngine::TurnResult AgentEngine::run_turn(const std::string& user_prompt,
                                         ToolResult& tr,
                                         const FileDiff& diff,
                                         bool has_diff) {
+            record_supervisor_result(event, tc, tr, diff, preview_edits);
+            const std::string noop_note = loop_guard.observe_result(tc, tr.output, tr.exit_code);
+            if (tc.name == "run_command" || tc.name == "grep_search" || tc.name == "list_files") {
+                // Context Mode / LeanREA evidence-first output compression (65-92% token savings on both WarpGrid & Frontier!)
+                const size_t comp_thresh = (tc.name == "run_command") ? 3600u : 4200u;
+                if (!tr.pruned && tr.output.size() > comp_thresh) {
+                    const uint32_t pre_tok = tokenizer_.count_tokens(tr.output);
+                    auto co = compress_tool_output(tr.output, 3600);
+                    if (co.savings_pct >= 15.0f) {
+                        const uint32_t post_tok = tokenizer_.count_tokens(co.text);
+                        if (pre_tok > post_tok) {
+                            cockpit_.record_compaction_savings(static_cast<uint64_t>(pre_tok - post_tok));
+                        }
+                        tr.output = co.text;
+                    }
+                }
+            }
+
             // Fix B2 + H2 (Ingestion-time offload): compress/offload oversized raw tool outputs to
             // .mako/artifacts/<sha12>.txt BEFORE appending to Zone 2 history_ (append-only immutable!).
             // Exempt explicit read/inspection tools so content the model just read is NEVER hidden/recursively stubbed!
-            const std::string noop_note = loop_guard.observe_result(tc, tr.output, tr.exit_code);
             const bool exempt_from_ingest_offload =
                 (tc.name == "read_file" || tc.name == "read_file_hashline" ||
                  tc.name == "read_artifact" || tc.name == "tool_search" ||
@@ -2089,6 +2237,25 @@ AgentEngine::TurnResult AgentEngine::run_turn(const std::string& user_prompt,
                 cockpit_.record_pruned(1);
             }
             // After the offload, so the guard notes always stay visible to the model.
+            // L2 identical failing tool-call loop guard: break repeated identical failures on the 2nd strike!
+            if (tr.exit_code != 0) {
+                const std::string fail_sig = tc.name + "\n" + tc.arguments_json;
+                if (fail_sig == last_failed_tool_sig) {
+                    ++consecutive_same_failed_tool;
+                } else {
+                    last_failed_tool_sig = fail_sig;
+                    consecutive_same_failed_tool = 1;
+                }
+                if (consecutive_same_failed_tool >= 2) {
+                    tr.output += "\n[MAKO:LOOP_GUARD] Voce acabou de executar exatamente esta mesma chamada (" +
+                                 tc.name + ") com os mesmos argumentos e ela falhou novamente (exit=" +
+                                 std::to_string(tr.exit_code) +
+                                 "). NAO repita a mesma chamada — corrija os argumentos ou use outra ferramenta (ex: read_file / write_file).";
+                }
+            } else {
+                last_failed_tool_sig.clear();
+                consecutive_same_failed_tool = 0;
+            }
             if (!noop_note.empty()) tr.output += "\n" + noop_note;
             if (!loop_verdict.warning.empty() && &tc == &acc_calls.back()) tr.output += "\n" + loop_verdict.warning;
 
@@ -2502,48 +2669,19 @@ AgentEngine::TurnResult AgentEngine::run_turn(const std::string& user_prompt,
                     }
                     if (cb.on_pending_diff) cb.on_pending_diff(diff);
                 }
-                if (tc.name == "run_command" || tc.name == "grep_search" || tc.name == "list_files") {
-                    if (tc.name == "run_command") {
-                        std::string summary = tr.output.size() > 160 ? tr.output.substr(tr.output.size() - 160) : tr.output;
-                        ledger_.record_test_run(tr.command_hint, tr.exit_code, summary);
-                    }
-                    // Context Mode / LeanREA evidence-first output compression (65-92% token savings on both WarpGrid & Frontier!)
-                    const size_t comp_thresh = (tc.name == "run_command") ? 3600u : 4200u;
-                    if (!tr.pruned && tr.output.size() > comp_thresh) {
-                        const uint32_t pre_tok = tokenizer_.count_tokens(tr.output);
-                        auto co = compress_tool_output(tr.output, 3600);
-                        if (co.savings_pct >= 15.0f) {
-                            const uint32_t post_tok = tokenizer_.count_tokens(co.text);
-                            if (pre_tok > post_tok) {
-                                cockpit_.record_compaction_savings(static_cast<uint64_t>(pre_tok - post_tok));
-                            }
-                            tr.output = co.text;
-                        }
-                    }
+                if (tc.name == "run_command") {
+                    std::string summary = tr.output.size() > 160 ? tr.output.substr(tr.output.size() - 160) : tr.output;
+                    ledger_.record_test_run(tr.command_hint, tr.exit_code, summary);
                 }
             }
 
-            // L2 identical failing tool-call loop guard: break repeated identical failures on the 2nd strike!
-            if (tr.exit_code != 0) {
-                const std::string fail_sig = tc.name + "\n" + tc.arguments_json;
-                if (fail_sig == last_failed_tool_sig) {
-                    ++consecutive_same_failed_tool;
-                } else {
-                    last_failed_tool_sig = fail_sig;
-                    consecutive_same_failed_tool = 1;
-                }
-                if (consecutive_same_failed_tool >= 2) {
-                    tr.output += "\n[MAKO:LOOP_GUARD] Voce acabou de executar exatamente esta mesma chamada (" +
-                                 tc.name + ") com os mesmos argumentos e ela falhou novamente (exit=" +
-                                 std::to_string(tr.exit_code) +
-                                 "). NAO repita a mesma chamada — corrija os argumentos ou use outra ferramenta (ex: read_file / write_file).";
-                }
-            } else {
-                last_failed_tool_sig.clear();
-                consecutive_same_failed_tool = 0;
-            }
             finalize_tool_result(tc, tr, diff, has_diff);
             ++call_idx;
+        }
+        if (loop_guard.identical_wrapup()) {
+            force_final_wrapup = true;
+            if (cb.on_log) cb.on_log("[loop-guard] " + std::to_string(LoopGuard::kIdenticalForceStrikes) +
+                                     " rodadas com chamadas e resultados identicos — encerrando com resposta final");
         }
     }
 
@@ -2577,6 +2715,7 @@ AgentEngine::TurnResult AgentEngine::run_turn(const std::string& user_prompt,
     refresh_context_count();
 
     res.hit_max_rounds      = true;
+    res.stop_reason         = TurnStopReason::MaxToolRounds;
     res.full_assistant_text = accumulated_assistant_text;
     res.assistant_text      = accumulated_assistant_text;
     res.cockpit             = cockpit_.snapshot();

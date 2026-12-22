@@ -100,6 +100,10 @@ public:
 
     void enable(const std::string& path);
 
+    // Like enable(), but first opens the file for append (creating it). On failure it returns false with
+    // the reason in err and leaves the exporter as it was. It does not create missing directories.
+    bool enable_checked(const std::string& path, std::string& err);
+
     void disable() {
         enabled_.store(false, std::memory_order_release);
     }

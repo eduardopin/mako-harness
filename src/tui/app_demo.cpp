@@ -5,7 +5,7 @@ namespace wh::tui {
 void TuiApp::populate_demo_state() {
     state_ = WorkbenchState{};
     state_.repo_name   = "warpgrid";
-    state_.branch      = "feat/frente-a-pau-no-cuda";
+    state_.branch      = "feat/q5k";
     state_.model_label = "Qwen3-8B-Q4_K_M (Vulkan)";
     state_.smol_label  = "smol:1.7B";
     state_.theme       = get_theme("dark+");
@@ -19,14 +19,14 @@ void TuiApp::populate_demo_state() {
     SpaceView sp_wg;
     sp_wg.id        = "warpgrid";
     sp_wg.name      = "warpgrid";
-    sp_wg.repo_path = "/home/pin/projects/warpgrid";
-    sp_wg.branch    = "feat/frente-a-pau-no-cuda";
+    sp_wg.repo_path = "/workspace/warpgrid";
+    sp_wg.branch    = "feat/q5k";
     sp_wg.expanded  = true;
     sp_wg.modified  = 3;
     sp_wg.added     = 1;
     sp_wg.panes     = {
         {"wg-p1", "warpgrid", "p1", "Q5_K Vulkan",  "warpgrid", "Qwen3-8B-Q4_K_M (Vulkan)",
-         "feat/frente-a-pau-no-cuda", PaneState::Working, 0, 31200, 71.0f},
+         "feat/q5k", PaneState::Working, 0, 31200, 71.0f},
         {"wg-p2", "warpgrid", "p2", "MLA DeepSeek", "warpgrid", "DeepSeek-R1-8B",
          "feat/mla-kv", PaneState::Done, 0, 9400, 38.0f}
     };
@@ -34,7 +34,7 @@ void TuiApp::populate_demo_state() {
     SpaceView sp_wh;
     sp_wh.id        = "warp-harness";
     sp_wh.name      = "warp-harness";
-    sp_wh.repo_path = "/home/pin/projects/warp-harness";
+    sp_wh.repo_path = "/workspace/warp-harness";
     sp_wh.branch    = "main";
     sp_wh.expanded  = true;
     sp_wh.modified  = 2;
@@ -49,7 +49,7 @@ void TuiApp::populate_demo_state() {
     SpaceView sp_lam;
     sp_lam.id        = "letsappmeet";
     sp_lam.name      = "letsappmeet";
-    sp_lam.repo_path = "/home/pin/projects/letsappmeet";
+    sp_lam.repo_path = "/workspace/letsappmeet";
     sp_lam.branch    = "fix/db-tls";
     sp_lam.expanded  = false;
     sp_lam.modified  = 1;
@@ -79,9 +79,9 @@ void TuiApp::populate_demo_state() {
     state_.selected_file_idx = 4;
 
     state_.steps = {
-        {"s1", "Ler SPEC-01",         StepStatus::Done},
+        {"s1", "Read SPEC-01",        StepStatus::Done},
         {"s2", "Kernel Q5_K SPIR-V",  StepStatus::InProgress},
-        {"s3", "Paridade CPU/Vulkan", StepStatus::Pending}
+        {"s3", "CPU/Vulkan parity",  StepStatus::Pending}
     };
 
     state_.checkpoints = {
@@ -92,13 +92,13 @@ void TuiApp::populate_demo_state() {
 
     Message m1;
     m1.role = Role::User;
-    m1.content = "Implementar Q5_K SPIR-V em vulkan_kernels.hpp e validar paridade numerica.";
+    m1.content = "Implement Q5_K SPIR-V in vulkan_kernels.hpp and check numerical parity.";
     m1.turn_index = 1;
 
     Message m2;
     m2.role = Role::Assistant;
-    m2.content = "Adicionei emit_q5k_shader() em vulkan_kernels.hpp alinhado a subgrupos de 32 lanes. "
-                 "Revise o hunk abaixo e pressione [a] para aceitar ou [r] para rejeitar.";
+    m2.content = "I added emit_q5k_shader() to vulkan_kernels.hpp for 32-lane subgroups. "
+                 "Review the hunk below. Press [a] to accept or [r] to reject.";
     m2.turn_index = 1;
 
     Message m3;
@@ -114,10 +114,10 @@ void TuiApp::populate_demo_state() {
     state_.secondary_pane_title = "warp-harness · p1 TUI v2 Dock";
     Message sm1;
     sm1.role = Role::User;
-    sm1.content = "Verificar render <1ms com Cockpit ancorado em LeftBottom e 3 Spaces.";
+    sm1.content = "Check that rendering takes under 1 ms with the cockpit at bottom left and three spaces.";
     Message sm2;
     sm2.role = Role::Assistant;
-    sm2.content = "Layout LeftBottom ativo: 0 overlaps, Collie socket pronto, PSI 0.0% OK.";
+    sm2.content = "LeftBottom layout active: no overlaps, Collie socket ready, PSI 0.0% OK.";
     state_.secondary_messages = {sm1, sm2};
 
     state_.pending_diffs.clear();
@@ -215,31 +215,31 @@ void TuiApp::populate_demo_state() {
 
     // v2.3 MCP & Platform Integrations (4th sidebar sub-tab: MCP)
     state_.integrations = {
-        {"collie",         "Collie Remote",   "remote", "live",              "~/.local/state/warp-harness/collie.sock", true, true,  "ativa"},
-        {"warpgrid",       "WarpGrid Engine", "engine", "live",              "http://127.0.0.1:8080",                   true, true,  "ativa"},
-        {"mcp:context7",   "MCP context7",    "mcp",    "~/.claude",         "npx @upstash/context7-mcp",               true, true,  "ativa"},
-        {"mcp:playwright", "MCP playwright",  "mcp",    "~/.claude",         "npx @playwright/mcp",                     true, true,  "pronta"},
-        {"mcp:trio",       "MCP trio",        "mcp",    "warp-harness.toml", "trio-mcp",                                true, false, "pronta"}
+        {"collie",         "Collie Remote",   "remote", "live",              "~/.local/state/warp-harness/collie.sock", true, true,  "active"},
+        {"warpgrid",       "WarpGrid Engine", "engine", "live",              "http://127.0.0.1:8080",                   true, true,  "active"},
+        {"mcp:context7",   "MCP context7",    "mcp",    "~/.claude",         "npx @upstash/context7-mcp",               true, true,  "active"},
+        {"mcp:playwright", "MCP playwright",  "mcp",    "~/.claude",         "npx @playwright/mcp",                     true, true,  "ready"},
+        {"mcp:trio",       "MCP trio",        "mcp",    "warp-harness.toml", "trio-mcp",                                true, false, "ready"}
     };
 
     // v2.3 On-Demand Insights (rendered ONLY when user clicks ◂ or presses F5 — closed by default!)
     state_.layout.agentcenter_open = false;
     state_.insights = {
-        {"handoff_due",  "medium", 72, "warpgrid/p1 em 71% EFF (payback 4.2t)", {"71%", "4.2t"}},
-        {"reread_high",  "low",    41, "Reread 12.4% em 30m (48.2K tok)",       {"12.4%", "48.2K"}},
-        {"pane_waiting", "medium", 65, "letsappmeet/p1 aguardando [WAIT]",      {"letsappmeet"}}
+        {"handoff_due",  "medium", 72, "warpgrid/p1 at 71% EFF (payback 4.2t)", {"71%", "4.2t"}},
+        {"reread_high",  "low",    41, "Reread 12.4% in 30m (48.2K tok)",       {"12.4%", "48.2K"}},
+        {"pane_waiting", "medium", 65, "letsappmeet/p1 waiting [WAIT]",         {"letsappmeet"}}
     };
 
     // A2 Demo Project Candidates & AgenFK Board Cards
     state_.project_candidates = {
-        {"agenfkplus",   "/home/pin/projects/agenfkplus",   "agenfk", "proj-agenfkplus"},
-        {"warpgrid",     "/home/pin/projects/warpgrid",     "dir",    ""},
-        {"warp-harness", "/home/pin/projects/warp-harness", "dir",    ""}
+        {"agenfkplus",   "/workspace/agenfkplus",   "agenfk", "proj-agenfkplus"},
+        {"warpgrid",     "/workspace/warpgrid",     "dir",    ""},
+        {"warp-harness", "/workspace/warp-harness", "dir",    ""}
     };
     state_.agenfk_project_name = "warpgrid";
     state_.agenfk_project_id   = "proj-warpgrid";
     state_.agenfk_cards = {
-        {"a1b2c3d4-0001", "a1b2c3", "TASK",  "Kernel Q5_K SPIR-V parity", "IN_PROGRESS", "feat/frente-a-pau-no-cuda"},
+        {"a1b2c3d4-0001", "a1b2c3", "TASK",  "Kernel Q5_K SPIR-V parity", "IN_PROGRESS", "feat/q5k"},
         {"d4e5f6a7-0002", "d4e5f6", "STORY", "Radix prefix cache SSD",    "TODO",        "feat/radix-ssd"}
     };
 

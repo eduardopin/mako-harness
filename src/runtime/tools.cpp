@@ -5,6 +5,7 @@
 #include "harness/platform.hpp"
 #include "harness/sandbox_otel.hpp"
 #include "harness/sha256.hpp"
+#include "harness/shell_safety.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -893,28 +894,6 @@ bool try_pick_str_arg(const Json& args,
             out = args.get(k).as_str();
             return true;
         }
-    }
-    return false;
-}
-
-bool is_dangerous_shell_cmd(const std::string& cmd) {
-    std::string lc;
-    lc.reserve(cmd.size());
-    for (char c : cmd) {
-        lc.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
-    }
-    auto contains = [&](const char* needle) { return lc.find(needle) != std::string::npos; };
-    if (contains("rm -rf") || contains("rm -fr") || contains("rm -r /") ||
-        contains("sudo ") || lc == "sudo" ||
-        contains("mkfs") || contains("dd if=") ||
-        contains("chmod 777") || contains("chmod -r 777") ||
-        contains("chown ") || contains("shutdown") || contains("reboot") ||
-        contains("kill -9") || contains("killall ") || contains("pkill ") ||
-        contains("git push") || contains("git reset --hard") || contains("git clean -f") ||
-        contains("| sh") || contains("| bash") || contains("|sh") || contains("|bash") ||
-        contains("> /dev/sd") || contains(">/dev/sd") ||
-        contains("curl ") || contains("wget ") || contains("ssh ") || contains("scp ")) {
-        return true;
     }
     return false;
 }
@@ -2705,7 +2684,14 @@ ToolResult ToolRegistry::execute(const ToolCall& call,
                 }
             }
         } else if (exec_mode == AgentExecutionMode::Auto) {
-            if (call.name == "run_command" && is_dangerous_shell_cmd(cmd_arg) && has_approval_fn) {
+            if (call.name == "run_command" && is_destructive_shell_command(cmd_arg)) {
+                // Fail closed, before the policy runs: AutoWorktree would allow every run_command.
+                if (!has_approval_fn) {
+                    tr.exit_code = 3;
+                    tr.output = "Blocked dangerous shell command in headless AUTO mode (no interactive approver): " +
+                                cmd_arg;
+                    return tr;
+                }
                 const std::string reason = "Dangerous shell command requires approval in AUTO mode: " + cmd_arg;
                 if (!ask_interactive(reason, "AUTO", /*allow_session_skip=*/false)) {
                     tr.exit_code = 3;
@@ -2740,7 +2726,7 @@ ToolResult ToolRegistry::execute(const ToolCall& call,
                 (exec_mode == AgentExecutionMode::Auto &&
                  po.action == HookAction::Ask &&
                  (SecurityModePolicy::is_workspace_edit_tool(call.name) ||
-                  (call.name == "run_command" && !is_dangerous_shell_cmd(cmd_arg))));
+                  (call.name == "run_command" && !is_destructive_shell_command(cmd_arg))));
 
             if (!safe_auto_allowed && !user_approved_this_call) {
                 if (has_approval_fn) {

@@ -38,6 +38,7 @@ struct CollieServeOptions {
     std::string                      http_bind;         // optional loopback host:port
     std::string                      bearer_token;      // required when http_bind is set
     std::string                      db_path;           // empty => $XDG_STATE_HOME/mako/mako.db
+    std::string                      trace_path;        // empty => off; JSONL spans of every pane's engine
     std::vector<CollieWorkspaceSpec> workspaces;        // defaults to {base_cfg.workspace_dir}
     HarnessConfig                    base_cfg;
     bool                             auto_approve = false;
