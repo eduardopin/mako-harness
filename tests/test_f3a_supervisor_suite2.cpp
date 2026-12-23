@@ -272,8 +272,23 @@ TtsrBenchReport test_ttsr_engine() {
         rep.chunk_p50_us = st.p50_us;
         rep.chunk_p95_us = st.p95_us;
         rep.chunk_p99_us = st.p99_us;
-        check(st.p95_us < 5.0,
-              "TTSR 12-rule streaming chunk latency p95 < 5.0 us (64-256 B chunks)",
+#if defined(__SANITIZE_ADDRESS__)
+        constexpr double kChunkP95LimitUs = 50.0; // ASan/UBSan shadow-memory instrumentation overhead
+        constexpr const char* kChunkP95Label = "TTSR 12-rule streaming chunk latency p95 < 50.0 us under ASan (64-256 B chunks)";
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+        constexpr double kChunkP95LimitUs = 50.0; // ASan/UBSan shadow-memory instrumentation overhead
+        constexpr const char* kChunkP95Label = "TTSR 12-rule streaming chunk latency p95 < 50.0 us under ASan (64-256 B chunks)";
+#else
+        constexpr double kChunkP95LimitUs = 5.0;
+        constexpr const char* kChunkP95Label = "TTSR 12-rule streaming chunk latency p95 < 5.0 us (64-256 B chunks)";
+#endif
+#else
+        constexpr double kChunkP95LimitUs = 5.0;
+        constexpr const char* kChunkP95Label = "TTSR 12-rule streaming chunk latency p95 < 5.0 us (64-256 B chunks)";
+#endif
+        check(st.p95_us < kChunkP95LimitUs,
+              kChunkP95Label,
               "p50=" + fmt_double(st.p50_us, 3) + "us p95=" + fmt_double(st.p95_us, 3) +
                   "us p99=" + fmt_double(st.p99_us, 3) + "us");
     }
