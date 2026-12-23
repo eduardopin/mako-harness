@@ -1,0 +1,144 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release SemVer without leading v (e.g. 4.4.0)'
+        required: true
+        default: '4.4.0'
+
+permissions:
+  contents: read
+
+jobs:
+  build-linux-bundle:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            arch: x86_64
+          - runner: ubuntu-24.04-arm
+            arch: aarch64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Resolve release version
+        id: ver
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            ver="${{ inputs.version }}"
+          else
+            ver="${GITHUB_REF_NAME#v}"
+          fi
+          if [[ ! "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid SemVer: $ver" >&2
+            exit 1
+          fi
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+          echo "tag=v$ver" >> "$GITHUB_OUTPUT"
+
+      - name: Install schema validator
+        run: python3 -m pip install jsonschema
+
+      - name: Build stripped release binaries
+        run: make -j2 BUILD=release mako mako-daemon mako-watchdog
+
+      - name: Run real-user E2E journey on release binary
+        run: python3 tests/journey_e2e.py .
+
+      - name: Assemble and verify suite bundle
+        shell: bash
+        run: |
+          out_dir="${RUNNER_TEMP}/mako-release"
+          mkdir -p "$out_dir"
+          bash packaging/build_suite_bundle.sh \
+            --out-dir "$out_dir" \
+            --suite-version "${{ steps.ver.outputs.version }}" \
+            --mako-version "${{ steps.ver.outputs.version }}" \
+            --no-dash \
+            --no-build
+          bundle_dir="${out_dir}/warpgrid-mako-suite-${{ steps.ver.outputs.version }}-linux-${{ matrix.arch }}"
+          bash "${bundle_dir}/verify_bundle.sh"
+          tarball="${bundle_dir}.tar.gz"
+          test -f "$tarball"
+          mkdir -p release-assets
+          cp "$tarball" release-assets/
+          (cd release-assets && sha256sum "$(basename "$tarball")" > "SHA256SUMS-linux-${{ matrix.arch }}.txt")
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mako-bundle-linux-${{ matrix.arch }}
+          path: release-assets/*
+
+  publish-release:
+    needs: build-linux-bundle
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist-artifacts
+          merge-multiple: true
+
+      - name: Resolve release tag
+        id: ver
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            ver="${{ inputs.version }}"
+          else
+            ver="${GITHUB_REF_NAME#v}"
+          fi
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+          echo "tag=v$ver" >> "$GITHUB_OUTPUT"
+
+      - name: Merge SHA256SUMS and verify tarballs
+        shell: bash
+        run: |
+          cd dist-artifacts
+          cat SHA256SUMS-linux-*.txt | sort > SHA256SUMS
+          rm -f SHA256SUMS-linux-*.txt
+          sha256sum -c SHA256SUMS
+          ls -lh
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.ver.outputs.tag }}
+          VER: ${{ steps.ver.outputs.version }}
+        shell: bash
+        run: |
+          notes="MAKO Harness ${TAG} — Native C++20 Local AI Coding Agent & 24-bit Terminal IDE (built to pair with CG/lab WarpGrid).
+
+          ### Verified Release Bundles (Zero external .so deps, <= 12 MiB stripped)
+          - \`warpgrid-mako-suite-${VER}-linux-x86_64.tar.gz\`
+          - \`warpgrid-mako-suite-${VER}-linux-aarch64.tar.gz\`
+          - \`SHA256SUMS\` (verify with \`sha256sum -c SHA256SUMS\`, then run \`./verify_bundle.sh\` and \`./install.sh\`)
+
+          ### Highlights in ${TAG}
+          - Unified lexical shell safety classifier (\`shell_safety.cpp\`) + fail-closed headless \`AUTO\` mode (\`exit=3\`)
+          - Honest KV cache telemetry (zero fabricated \`cached_tokens\` when server omits \`usage\`) + headless \`--trace <jsonl>\`
+          - Mid-turn + end-of-turn L1–L7 \`SupervisorFunnel\` inside \`AgentEngine::run_turn()\` with lexical L5 verification & post-edit invalidation
+          - Exact identical-call/identical-output \`LoopGuard\` wrap-up (\`<= 4\` rounds) + explicit \`TurnStopReason\`
+          - Clean modular C++20 runtime & TUI wiring (every module \`<= 1,500\` LOC) + live CI (Make, CMake 50/50 CTest, Clang ASan+UBSan, 32/32 E2E Journey)
+
+          Licensed under PolyForm Noncommercial 1.0.0. Commercial licensing by CG/lab."
+
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist-artifacts/* --clobber --repo "${{ github.repository }}"
+          else
+            gh release create "$TAG" dist-artifacts/* \
+              --repo "${{ github.repository }}" \
+              --title "MAKO Harness ${TAG}" \
+              --notes "$notes"
+          fi

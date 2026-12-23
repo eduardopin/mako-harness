@@ -291,14 +291,18 @@
       border-radius: 8px;
       padding: 10px 12px 10px 16px;
       max-width: 540px;
+      width: 100%;
     }
     .install-box code {
+      min-width: 0;
       font-family: var(--font-mono);
       font-size: 0.84rem;
       color: var(--color-fg);
       overflow-x: auto;
       white-space: nowrap;
+      scrollbar-width: none;
     }
+    .install-box code::-webkit-scrollbar { display: none; }
     .copy-btn {
       flex-shrink: 0;
       min-height: 36px;
@@ -726,14 +730,18 @@
       margin-top: 22px;
     }
 
+    .hero-grid > *, .split-2 > *, .grid-3 > *, .license-grid > * { min-width: 0; }
+    html, body { overflow-x: clip; }
+
     @media (max-width: 960px) {
-      .hero-grid, .split-2, .grid-3, .license-grid { grid-template-columns: 1fr; }
+      .hero-grid, .split-2, .grid-3, .license-grid { grid-template-columns: minmax(0, 1fr); }
       .nav-links { display: none; }
     }
     @media (max-width: 600px) {
-      .tui-body { grid-template-columns: 1fr; }
+      .tui-body { grid-template-columns: minmax(0, 1fr); }
       .tui-sidebar { border-right: none; border-bottom: 1px solid var(--color-border); }
-      .hero-facts { grid-template-columns: 1fr 1fr; }
+      .hero-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .hero-kicker { font-size: 0.76rem; flex-wrap: wrap; }
     }
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; }
@@ -776,8 +784,9 @@
             Cloud-first coding agents rewrite prompts between turns, wiping out local KV caches and turning a 2-second turn into a 4-minute stall. MAKO Harness is a single native C++20 terminal IDE engineered specifically to pair with <a href="https://github.com/cglab-public/warpgrid">CG/lab WarpGrid</a> and make local inference on your own GPU fast, private, and unstoppable.
           </p>
           <div class="hero-actions">
-            <a class="btn btn-primary" href="https://github.com/eduardopin/mako-harness">★ Star MAKO on GitHub</a>
-            <a class="btn btn-ghost" href="https://github.com/cglab-public/warpgrid">Pair with CG/lab WarpGrid</a>
+            <a class="btn btn-primary" href="https://github.com/eduardopin/mako-harness">★ Star on GitHub</a>
+            <a class="btn btn-ghost" href="https://github.com/eduardopin/mako-harness/releases/latest">Download v4.4.0</a>
+            <a class="btn btn-ghost" href="https://github.com/cglab-public/warpgrid">CG/lab WarpGrid</a>
           </div>
           <div class="install-box">
             <code id="install-cmd">git clone https://github.com/eduardopin/mako-harness &amp;&amp; cd mako-harness &amp;&amp; make -j2 mako</code>
@@ -981,9 +990,9 @@
         </p>
         <div class="grid-3">
           <article class="eng-card">
-            <span class="eng-badge">L1–L7 SUPERVISOR · &lt;1.5 ms p95</span>
+            <span class="eng-badge">L1–L7 SUPERVISOR · MID-TURN &lt;1.5 ms</span>
             <h3>7-Layer Deterministic Funnel</h3>
-            <p>Catches hard budget caps (L1), A-B-A-B edit/revert ping-pong &amp; read-only spin templates (L2), CUSUM burn drift (L3), WarpGrid KV/NVMe thrash (L4), hallucinated &ldquo;all tests pass&rdquo; claims (L5), and scope drift (L6) using <strong>0 AI tokens</strong>.</p>
+            <p>Runs mid-turn (per tool round) and at turn close inside <code class="mono">AgentEngine</code> across TUI, CLI, and Collie: catches budget caps (L1), A-B-A-B edit ping-pong &amp; spin templates (L2), CUSUM burn drift (L3), WarpGrid KV/NVMe thrash (L4), hallucinated &ldquo;all tests pass&rdquo; &amp; stale post-edit claims (L5), and scope drift (L6) using <strong>0 AI tokens</strong>.</p>
           </article>
           <article class="eng-card">
             <span class="eng-badge">TTSR ENGINE · &lt;5 &mu;s / CHUNK</span>
@@ -1030,7 +1039,7 @@
             </li>
             <li>
               <svg class="check-ico" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 8.5L6.5 12L13 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              <span><strong>L1–L7 Supervisor Funnel:</strong> Deterministic detection for dangerous shell commands, credential redaction in traces, and uncached token budget tracking.</span>
+              <span><strong>Fail-closed headless AUTO &amp; lexical shell safety:</strong> Unified lexical classifier blocks dangerous/wrapped commands (<code class="mono">exit=3</code>) when no interactive approver is attached. Read <a href="https://github.com/eduardopin/mako-harness/blob/main/SECURITY.md">SECURITY.md</a>.</span>
             </li>
           </ul>
         </div>
@@ -1127,8 +1136,10 @@ cp warp-harness.toml.example warp-harness.toml
       <span>MAKO Harness &middot; Copyright &copy; 2026 CG/lab (Eduardo Jos&eacute; Pin) &middot; Built for CG/lab WarpGrid</span>
       <div class="footer-links">
         <a href="https://github.com/eduardopin/mako-harness">GitHub Repo</a>
+        <a href="https://github.com/eduardopin/mako-harness/releases/latest">Releases</a>
         <a href="https://github.com/cglab-public/warpgrid">CG/lab WarpGrid</a>
         <a href="https://github.com/eduardopin/mako-harness/blob/main/docs/ARCHITECTURE.md">Architecture</a>
+        <a href="https://github.com/eduardopin/mako-harness/blob/main/SECURITY.md">Security</a>
         <a href="https://github.com/eduardopin/mako-harness/blob/main/LICENSE">PolyForm Noncommercial 1.0.0</a>
         <a href="https://github.com/eduardopin/mako-harness/blob/main/COMMERCIAL_LICENSE.md">Commercial License</a>
         <a href="https://github.com/eduardopin/mako-harness/blob/main/CLA.md">CLA</a>

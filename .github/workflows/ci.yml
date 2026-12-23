@@ -38,6 +38,8 @@ jobs:
       - name: Install packaging test dependency
         run: python3 -m pip install jsonschema
       - run: make -j2 all
+      - name: Run real-user end-to-end journey
+        run: python3 tests/journey_e2e.py .
       - run: make -j2 -k test-all
 
   cmake-configure-and-test:

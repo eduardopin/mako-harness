@@ -5,13 +5,14 @@
 ### The Native C++20 Local AI Coding Agent & 24-bit Terminal IDE
 **Engineered from scratch to pair with [CG/lab WarpGrid](https://github.com/cglab-public/warpgrid) — sustaining 98.9% KV Prefix-Cache hits and 256K local context on a 6 GiB GPU.**
 
+[![CI](https://github.com/eduardopin/mako-harness/actions/workflows/ci.yml/badge.svg)](https://github.com/eduardopin/mako-harness/actions/workflows/ci.yml)
 [![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-f59e0b.svg)](./LICENSE)
 [![Commercial License](https://img.shields.io/badge/Commercial%20License-CG%2Flab-0ea5e9.svg)](./COMMERCIAL_LICENSE.md)
-[![C++20 Native](https://img.shields.io/badge/C%2B%2B20-105K%20LOC%20%7C%200%20Node.js-10b981.svg)](#build-from-source)
+[![C++20 Native](https://img.shields.io/badge/C%2B%2B20-105K%20LOC%20%7C%200%20Node.js-10b981.svg)](#quick-start)
 [![Built for WarpGrid](https://img.shields.io/badge/Recommended%20Engine-CG%2Flab%20WarpGrid-22d3ee.svg)](https://github.com/cglab-public/warpgrid)
 [![Live Product Page](https://img.shields.io/badge/GitHub%20Pages-Live%20Interactive%20Demo-6366f1.svg)](https://eduardopin.github.io/mako-harness/)
 
-[Live Interactive Page](https://eduardopin.github.io/mako-harness/) · [Technical Architecture](./docs/ARCHITECTURE.md) · [Pair with CG/lab WarpGrid](#built-for-cglab-warpgrid) · [Quick Start](#quick-start) · [Commercial Licensing](./COMMERCIAL_LICENSE.md)
+[Live Interactive Page](https://eduardopin.github.io/mako-harness/) · [Releases (Linux x86_64 / arm64)](https://github.com/eduardopin/mako-harness/releases/latest) · [Technical Architecture](./docs/ARCHITECTURE.md) · [Security Policy](./SECURITY.md) · [Commercial Licensing](./COMMERCIAL_LICENSE.md)
 
 </div>
 
@@ -79,7 +80,7 @@ Read the full engineering breakdown in **[docs/ARCHITECTURE.md](./docs/ARCHITECT
 ### Core Engineering Pillars
 
 - **3-Zone `PrefixCacheGuardian` (`src/core/cache_guardian.cpp`):** Freezes Zone 1 on 64-token boundaries, seals every completed turn's `Message::wire_suffix` in Zone 2, and offloads huge tool logs into `.mako/artifacts/` at ingestion time so warm turns only prefill the tiny Zone 3 tail.
-- **7-Layer Deterministic `SupervisorFunnel` (`src/supervisor/supervisor_funnel.cpp`):** Runs in **`<1.5 ms p95`** using **0 AI tokens**:
+- **7-Layer Deterministic `SupervisorFunnel` (`src/supervisor/supervisor_funnel.cpp`, mid-turn + end-of-turn inside `AgentEngine::run_turn()`):** Runs in **`<1.5 ms p95`** using **0 AI tokens** across TUI, headless `--prompt`, and `collie-serve`:
   - **L1:** Hard budgets, malformed tool JSON, dangerous shell patterns (`rm -rf /`, `curl | sh`, force push to `main`).
   - **L2:** FNV-1a/SHA-256 repeat detection, A-B-A-B edit/revert ping-pong detector, 4-gram Jaccard text loops, and `LoopGuard` read-only template spin caps.
   - **L3:** Weighted token burn rate, CUSUM progress-drift, and `<think>` runaway detection.
@@ -91,18 +92,30 @@ Read the full engineering breakdown in **[docs/ARCHITECTURE.md](./docs/ARCHITECT
 - **Hashline Edit Protocol (`src/core/hashline.cpp`):** References lines by 2-hex content anchors (`12#a4|...`) with optional SHA-12 mid-range drift checks — slashing local decode tokens by **40–61%**.
 - **Sovereign SQLite3 WAL + Shadow Git (`src/storage/`):** Unified `.mako/mako.db` (DAG conversation branching with recursive CTE/LCA, `O(page)` byte-offset pagination for 100K+ turns, FTS5 BM25 cross-session search) plus an isolated `.mako/checkpoints.git` for instant 3-way restore (`FilesOnly`, `ConversationOnly`, `Both`) that never touches your real `.git/`.
 - **24-bit Terminal Workbench & Detached Daemon (`src/tui/`, `src/daemon/`):** Embedded `libvterm` terminal, multi-space project tree, draggable chat scrollbars, side-by-side diff approval (`[a]`/`[r]`/`[A]`/`[z]`), inline `CTX`/`EFF`/`TOT` Cockpit bars, persistent `mako-daemon` PTY sessions, plus native **MCP**, **ACP** (Zed/JetBrains), **LSP**, and **Collie** remote wire.
-- **Defense-in-Depth Security (`src/runtime/sandbox_otel.cpp`):** Linux **Landlock + Seccomp-BPF** child confinement, opt-in Bubblewrap, CAS disk writes, symlink-escape rejection, automatic credential redaction, and OpenTelemetry/Langfuse JSONL trace export.
+- **Defense-in-Depth Security ([SECURITY.md](./SECURITY.md), `src/runtime/sandbox_otel.cpp`, `src/runtime/shell_safety.cpp`):** Linux **Landlock + Seccomp-BPF** child confinement as primary kernel boundary, unified lexical shell safety classifier + **fail-closed headless `AUTO`** (`exit=3` without an interactive approver), opt-in Bubblewrap, CAS disk writes, symlink-escape rejection, automatic credential redaction, and OpenTelemetry/Langfuse JSONL trace export (`--trace`).
 
 ---
 
 ## Quick Start
 
-### 1. Build from Source (Linux, C++20)
+### 1. Install Verified Linux Release Bundle (`x86_64` / `aarch64`)
+
+Download the latest release tarball and `SHA256SUMS` from **[GitHub Releases](https://github.com/eduardopin/mako-harness/releases/latest)** (zero external `.so` dependencies, `<= 12 MiB` stripped):
+
+```bash
+sha256sum -c SHA256SUMS
+tar -xzf warpgrid-mako-suite-*-linux-*.tar.gz
+cd warpgrid-mako-suite-*-linux-*
+./verify_bundle.sh && ./install.sh
+```
+
+### 2. Or Build from Source (Linux, C++20)
 
 ```bash
 git clone https://github.com/eduardopin/mako-harness.git
 cd mako-harness
 make -j2 mako
+python3 tests/journey_e2e.py .   # Run 32-check real-user E2E verification
 ```
 
 ### 2. Pair with [CG/lab WarpGrid](https://github.com/cglab-public/warpgrid) *(Recommended)*
