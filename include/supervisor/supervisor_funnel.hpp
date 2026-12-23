@@ -148,6 +148,10 @@ struct SupervisorTurnEvent {
     // Optional post-compaction check (L6)
     bool        just_compacted = false;
     std::string post_compaction_summary;
+
+    // Tool batches share the session turn index. Only the final event carries a completion claim.
+    bool     has_mid_turn = false;
+    uint32_t round_index  = 0;
 };
 
 // ---------------------------------------------------------------------------

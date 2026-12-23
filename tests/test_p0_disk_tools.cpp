@@ -1895,6 +1895,84 @@ void test_council_supervisor_evidence() {
     CHECK(eng.run_turn("Cancel", cb).stop_reason == wh::TurnStopReason::Cancelled);
 }
 
+void test_mid_turn_supervision() {
+    std::cout << "[TEST D.1] Live supervision, next request, usage deltas and forced wrap-up...\n";
+    TempDir td("mid_turn");
+    write_exact(td.path / "a.txt", "alpha\n");
+    write_exact(td.path / "b.txt", "beta\n");
+    {
+        auto mock = std::make_shared<wh::MockProvider>();
+        mock->set_status_json(R"({"schema_version":1,"loop_stop_events":1})");
+        mock->enqueue_tool_calls({{"first", "read_file", R"({"path":"a.txt"})"},
+                                  {"last", "read_file", R"({"path":"b.txt"})"}},
+                                 "All tests pass.", "", wh::UsageStats{100, 80, 10});
+        mock->enqueue_tool_calls({shell_call("more", "echo more")}, "", "", wh::UsageStats{80, 70, 7});
+        mock->enqueue_text("Only inspected the files.", "", wh::UsageStats{50, 30, 5});
+        wh::AgentEngine eng(make_cfg(td.path), mock);
+        wh::AgentTurnCallbacks cb;
+        std::vector<std::string> live;
+        cb.on_log = [&](const std::string& line) {
+            if (!line.starts_with("[supervisor][mid-turn]")) return;
+            // MockProvider records the request at stream_chat entry, before emitting any chunks.
+            CHECK(mock->call_count() == 1u);
+            CHECK(line.find("round=0") != std::string::npos);
+            CHECK(line.find("l4.warpgrid_loop_stop") != std::string::npos);
+            live.push_back(line);
+        };
+        const auto res = eng.run_turn("Inspect", cb);
+        CHECK(res.ok && res.tool_calls_executed == 3u && mock->call_count() == 3u);
+        CHECK(live.size() == 1 && live == res.mid_turn_supervisor_alerts);
+        CHECK(!live.empty() && res.supervisor_alert == live.back());
+        CHECK(res.supervisor_verdict.turn_index == 1u && eng.turn_index() == 1u);
+        CHECK(!res.supervisor_verdict.layers[4].triggered);
+        CHECK(res.supervisor_verdict.features.l3_weighted_burn == 48.0);
+        // Uncached input + output across all three requests: 30 + 17 + 25, charged once.
+        CHECK(res.supervisor_verdict.features.budget_ratio_tokens ==
+              72.0 / eng.supervisor_funnel().config().max_total_tokens);
+        if (mock->call_count() >= 2) {
+            const auto& next = mock->recorded_requests()[1];
+            CHECK(count_tool_messages_with(next, "[MAKO:SUPERVISOR]") == 1u);
+            for (const auto& m : next) {
+                if (m.role == wh::Role::Tool && m.content.find("[MAKO:SUPERVISOR]") != std::string::npos) {
+                    CHECK(m.tool_call_id == "last" && m.content.find("beta") != std::string::npos);
+                }
+            }
+        }
+    }
+    {
+        auto mock = std::make_shared<SchemaCountingProvider>();
+        mock->enqueue_tool_calls({{"bad1", "read_file", "{"}});
+        mock->enqueue_tool_calls({{"bad2", "read_file", "{"}});
+        mock->enqueue_text("Unable to inspect.");
+        wh::AgentEngine eng(make_cfg(td.path), mock);
+        const auto res = eng.run_turn("Inspect");
+        CHECK(res.ok && res.stop_reason == wh::TurnStopReason::LoopGuardWrapup);
+        CHECK(res.mid_turn_supervisor_alerts.size() == 2u);
+        CHECK(mock->schema_counts.size() == 3u && mock->schema_counts[1] > 0 && mock->schema_counts[2] == 0);
+        if (mock->call_count() == 3u) {
+            CHECK(count_tool_messages_with(mock->recorded_requests()[1], "[MAKO:SUPERVISOR] l1.malformed_tool_json") == 1u);
+            CHECK(count_tool_messages_with(mock->recorded_requests()[2], "[MAKO:SUPERVISOR] l1.malformed_tool_json") == 2u);
+        }
+    }
+    {
+        auto mock = std::make_shared<wh::MockProvider>();
+        for (int i = 0; i < 3; ++i) {
+            mock->enqueue_tool_calls({{std::to_string(i), "read_file", R"({"path":"a.txt"})"}});
+        }
+        mock->enqueue_text("All tests pass.");
+        wh::AgentEngine eng(make_cfg(td.path), mock);
+        const auto res = eng.run_turn("Inspect");
+        CHECK(res.mid_turn_supervisor_alerts.size() == 1u);
+        CHECK(mock->call_count() == 4u);
+        if (mock->call_count() == 4u) {
+            CHECK(count_tool_messages_with(mock->recorded_requests()[2], "[MAKO:SUPERVISOR]") == 0u);
+            CHECK(count_tool_messages_with(mock->recorded_requests()[3], "[MAKO:SUPERVISOR] l2.repeat_tool_streak") == 1u);
+        }
+        CHECK(res.supervisor_verdict.signal_code == "l5.hallucinated_test_pass.no_test_run");
+        CHECK(res.supervisor_alert.find("Supervisor L5") != std::string::npos);
+    }
+}
+
 void test_council_identical_output_cutoff() {
     std::cout << "[TEST B.2] Identical-output cutoff, changing polls and raw result comparison...\n";
     TempDir td("b_loop");
@@ -1944,6 +2022,7 @@ void test_council_identical_output_cutoff() {
 }
 
 int main() {
+    test_mid_turn_supervision();
     test_council_supervisor_evidence();
     test_council_identical_output_cutoff();
     test_council_shell_classifier_table();

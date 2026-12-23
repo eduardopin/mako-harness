@@ -1256,7 +1256,8 @@ LayerEvaluation SupervisorFunnel::eval_l5(const SupervisorTurnEvent& ev, Feature
         }
     }
 
-    if (ev.assistant_text.empty()) {
+    // Keep ordered evidence from each batch, but tool preambles are not final answers.
+    if (ev.has_mid_turn || ev.assistant_text.empty()) {
         fv.l5_score    = 0.0;
         res.latency_us = elapsed_us(t0, SteadyClock::now());
         return res;

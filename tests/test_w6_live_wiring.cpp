@@ -331,7 +331,7 @@ void test_slash_commands_and_dir_sync() {
     CHECK(app.state().mcp_modal_visible);
     app.close_all_modals();
     app.on_submit_prompt("/mcp list");
-    CHECK(last_assistant_text(app.state()).find("Servidores MCP") != std::string::npos);
+    CHECK(last_assistant_text(app.state()).find("MCPs & Conectores Frontier") != std::string::npos);
 
     // !ls delegates directly to shell (0 LLM tokens, instant!)
     app.on_submit_prompt("!ls");

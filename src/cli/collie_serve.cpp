@@ -1356,6 +1356,12 @@ void CollieHeadlessHost::run_one_turn(const std::shared_ptr<PaneRuntime>& rt,
         return dec;
     };
 
+    cb.on_log = [&](const std::string& line) {
+        if (line.starts_with("[supervisor][mid-turn]") && !rt->stop_worker.load(std::memory_order_acquire)) {
+            space_mgr_.upsert_pane_item(pane_id, next_notice_id(), "notice", line, /*partial=*/false);
+        }
+    };
+
     cb.on_cockpit_update = [&](const CockpitSnapshot& snap) {
         if (!rt->stop_worker.load(std::memory_order_acquire)) {
             enrich_and_push_cockpit(rt, snap);
@@ -1399,7 +1405,8 @@ void CollieHeadlessHost::run_one_turn(const std::shared_ptr<PaneRuntime>& rt,
         space_mgr_.upsert_pane_item(pane_id, nid, "notice", "[error] " + res.error, /*partial=*/false);
     }
 
-    if (!res.supervisor_alert.empty()) {
+    // A mid-turn fallback was already published live by on_log.
+    if (!res.supervisor_alert.empty() && !res.supervisor_alert.starts_with("[supervisor][mid-turn]")) {
         space_mgr_.upsert_pane_item(pane_id, next_notice_id(), "notice", res.supervisor_alert, /*partial=*/false);
     }
 

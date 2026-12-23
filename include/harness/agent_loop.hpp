@@ -77,6 +77,7 @@ public:
         supervisor::SupervisorDecision supervisor_verdict;
         std::string supervisor_alert;
         bool last_test_passed_after_edit = false;
+        std::vector<std::string> mid_turn_supervisor_alerts;
     };
 
     struct SubagentRunSummary {
@@ -227,9 +228,14 @@ public:
                                                       const TurnCallbacks& cb = {});
 
 private:
+    struct TurnSupervision;
     TurnResult run_tool_rounds(const std::string& user_prompt, const TurnCallbacks& cb,
                                int max_tool_rounds, bool preview_edits,
-                               supervisor::SupervisorTurnEvent& event);
+                               TurnSupervision& supervision);
+    bool execute_tool_batch(const std::vector<ToolCall>& acc_calls, const TurnCallbacks& cb,
+                            bool preview_edits, bool round_truncated, TurnResult& res,
+                            const std::function<void(const std::string&)>& emit_live_tool_stats,
+                            const std::function<void(const ToolCall&, ToolResult&, const FileDiff&, bool)>& finalize_tool_result);
     static int64_t now_ms();
     void freeze_default_prefix();
     void refresh_context_count();

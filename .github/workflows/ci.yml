@@ -12,7 +12,7 @@ jobs:
   linux-build-and-test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Check tracked files for personal paths and binary artifacts
@@ -43,7 +43,7 @@ jobs:
   cmake-configure-and-test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - run: cmake -B build -DCMAKE_BUILD_TYPE=Release
@@ -55,7 +55,7 @@ jobs:
     env:
       UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Configure AddressSanitizer and UndefinedBehaviorSanitizer

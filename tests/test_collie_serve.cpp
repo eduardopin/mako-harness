@@ -671,6 +671,8 @@ void test_collie_headless_host_full_e2e() {
             tc.id             = "call_write_deny";
             tc.name           = "write_file";
             tc.arguments_json = R"({"path":"denied_by_phone.txt","content":"must not be written\n"})";
+            // An invalid read in round zero must produce a live notice before round one's approval.
+            mock->enqueue_tool_calls({{"bad_read", "read_file", "{"}});
             mock->enqueue_tool_calls({tc});
             mock->enqueue_text("Understood, skipped write.");
 
@@ -692,6 +694,11 @@ void test_collie_headless_host_full_e2e() {
                 return !ask_id.empty();
             }));
 
+            const auto events_path = "/session/v1/pane/" + pane_id + "/events?after=0&epoch=" + epoch;
+            const auto live = unix_request(sock, "GET", events_path, v1);
+            CHECK(live.ok && live.body.find("[supervisor][mid-turn]") != std::string::npos);
+            CHECK(live.body.find("l1.malformed_tool_json") != std::string::npos);
+
             auto ra = unix_request(
                 sock, "POST", "/session/v1/pane/" + pane_id + "/answer", v1,
                 R"({"requestId":"ans-deny-1","askId":")" + ask_id + R"(","revision":1,"answer":{"optionId":"deny"}})");
@@ -704,9 +711,10 @@ void test_collie_headless_host_full_e2e() {
             }));
             CHECK(!std::filesystem::exists(denied_file));
 
-            auto rev = unix_request(sock, "GET",
-                                    "/session/v1/pane/" + pane_id + "/events?after=0&epoch=" + epoch, v1);
+            auto rev = unix_request(sock, "GET", events_path, v1);
             CHECK(rev.body.find(R"("status":"denied")") != std::string::npos);
+            const auto notice = rev.body.find("[supervisor][mid-turn]");
+            CHECK(notice != std::string::npos && notice == rev.body.rfind("[supervisor][mid-turn]"));
         }
 
         // 2f. Belt Actions (checkpoint, repo_map, cycle_mode, warpgrid_status, handoff)
