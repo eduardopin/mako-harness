@@ -102,17 +102,17 @@ While MAKO works with `llama.cpp`, vLLM, Ollama, OpenAI, Anthropic, and Gemini, 
 
 **Source:** [`include/supervisor/supervisor_funnel.hpp`](../include/supervisor/supervisor_funnel.hpp), [`include/harness/loop_guard.hpp`](../include/harness/loop_guard.hpp)
 
-Instead of burning extra LLM tokens to police a runaway agent, MAKO executes a **7-layer deterministic C++20 supervision pipeline** in **`< 1.5 ms p95`** with **0 AI tokens**:
+Instead of burning extra LLM tokens to police a runaway agent, MAKO executes a **7-layer deterministic C++20 supervision pipeline** in **`< 1.5 ms p95`** with **0 AI tokens** directly inside `AgentEngine::run_turn()` — running **mid-turn** (after every tool round across TUI, headless `--prompt`, and `collie-serve`) as well as at turn close:
 
 | Layer | Latency | Responsibility |
 |---|---|---|
 | **L1 — FSM & Hard Rules** | `< 0.01 ms` | Turn, wall-clock, uncached-token, and USD caps; malformed tool JSON; dangerous shell rules (`rm -rf /`, `curl \| sh`, force-push to `main`, credential exfiltration). |
-| **L2 — Heuristics & Hashes** | `< 0.10 ms` | FNV-1a/SHA-256 `(tool, canonical_args)` repeat detector; **A-B-A-B edit/revert ping-pong** cycle detector; 4-gram Jaccard text loop guard (`>= 0.85`); `LoopGuard` exit-0 no-op and rotating read-only shell template spin caps (`grep -c "a"` / `grep -c "b"` collapse to one template). |
+| **L2 — Heuristics & Hashes** | `< 0.10 ms` | FNV-1a/SHA-256 `(tool, canonical_args)` repeat detector; **A-B-A-B edit/revert ping-pong** cycle detector; 4-gram Jaccard text loop guard (`>= 0.85`); `LoopGuard` exact identical-call/identical-output wrap-up (`<= 4` rounds) and rotating read-only shell template spin caps (`grep -c "a"` / `grep -c "b"` collapse to one template). |
 | **L3 — Statistical Burn** | `< 0.05 ms` | Weighted burn rate (`1.25W / 0.1R / 5O`), CUSUM drift of `Δtokens / Δprogress`, and `<think>` reasoning runaway detection. |
 | **L4 — WarpGrid Telemetry** | `< 0.20 ms` | Monitors WarpGrid `loop_stop_events`, prefix-cache hit collapse (`> 25 pts`), sustained KV occupancy `> 90%`, and NVMe tier thrashing. |
-| **L5 — Evidence Validator** | `< 0.80 ms` | Cross-checks assistant completion claims (`"all tests pass"`, `"fixed"`, `"testes passaram"`, `"corrigido"`) against real ground truth (`exit_code`, `last_test_after_last_edit`, `git_tree_changed`). |
+| **L5 — Evidence Validator** | `< 0.80 ms` | Cross-checks assistant completion claims (`"all tests pass"`, `"fixed"`, `"testes passaram"`, `"corrigido"`) against real ground truth (`exit_code`, `last_test_after_last_edit` invalidated on every subsequent edit, lexical `argv[0]`/subcommand verification matcher rejecting `echo pytest`, `touch verify.tmp`, `||`, pipes, and trailing non-verify segments). |
 | **L6 — Context Drift** | `< 0.50 ms` | BM25/Jaccard lexical overlap between objective/allowed-scope and modified file paths, plus post-compaction acceptance-checklist drop detection. |
-| **L7 — Risk × Ambiguity Gate** | `< 0.05 ms` | Hard hits act immediately (`< 1 ms`); non-critical warnings enforce cooldown (`>= 3 turns / 15s`); gray-zone scores `[0.40, 0.70]` escalate to L8 (`mako-watchdog`). |
+| **L7 — Risk × Ambiguity Gate** | `< 0.05 ms` | Hard hits act immediately (`< 1 ms`), emitting live `[supervisor][mid-turn]` notices, injecting `[MAKO:SUPERVISOR]` directives, and forcing wrap-up on `Block`; non-critical warnings enforce cooldown (`>= 3 turns / 15s`); gray-zone scores `[0.40, 0.70]` emit `EscalateL8` for opt-in `mako-watchdog` integration. |
 
 Also built in: `ShadowModeRecorder` (append-only `shadow_decisions.jsonl`), fixed-schema numeric `FeatureVector` export for tabular LogReg/GBDT training, confusion matrices (`Precision/Recall/FPR/F1`), and latency histograms (`p50/p95/p99 µs`).
 
@@ -200,9 +200,9 @@ Edits reference compact anchors (`LINE#HH`) via `ReplaceRange`, `InsertAfter`, o
 
 ## 10. Defense-in-Depth Security, Detached Daemon & Open Protocols
 
-**Source:** `src/runtime/sandbox_otel.cpp`, `src/daemon/`, `src/runtime/mcp_runtime.cpp`, `src/runtime/protocols.cpp`, `src/tui/`
+**Source:** `src/runtime/sandbox_kernel.cpp`, `src/runtime/sandbox_otel.cpp`, `src/runtime/shell_safety.cpp`, `src/daemon/`, `src/runtime/mcp_runtime.cpp`, `src/runtime/protocols.cpp`, `src/tui/`, [SECURITY.md](../SECURITY.md)
 
-- **OS Confinement:** Linux **Landlock + Seccomp-BPF** child process sandboxing, opt-in Bubblewrap isolation, symlink-escape rejection on every disk write, compare-and-swap (CAS) file patching, and automatic credential redaction in logs and OpenTelemetry/Langfuse JSONL traces.
+- **OS Confinement & Platform Support Tiers:** **Linux (`x86_64` and `aarch64`) is Tier-1**, enforcing **Landlock + Seccomp-BPF** child process sandboxing by default, opt-in Bubblewrap isolation, unified lexical shell safety classification (`shell_safety.cpp`) with **fail-closed headless `AUTO`** (`exit=3` when no interactive approver is attached), symlink-escape rejection, compare-and-swap (CAS) file patching, and automatic credential redaction in logs and `--trace` OpenTelemetry/Langfuse JSONL traces. macOS and Windows builds are currently **Tier-2 experimental** (no kernel sandboxing yet; Windows streaming subprocess/HTTP helpers are not yet at Linux parity).
 - **Detached `mako-daemon`:** `epoll` + `signalfd` daemon with persistent PTY sessions over `AF_UNIX` (`0700`/`0600`), surviving terminal disconnects, paired with `mako-dash` (GTK monitor) and a 24-bit TUI embedding `libvterm`.
 - **Open Ecosystem Protocols:** Native **MCP** (both client and `mako mcp` stdio server), **ACP** (`mako acp` for Zed, JetBrains, and ACP-compatible editors), **LSP** diagnostics client, and **Collie** durable remote wire.
 
@@ -213,13 +213,13 @@ Edits reference compact anchors (`LINE#HH`) via `ReplaceRange`, `InsertAfter`, o
 | Directory | Role |
 |---|---|
 | `src/core/`, `include/harness/` | `PrefixCacheGuardian`, `LoopGuard`, `ThreeTierCompactor`, `Hashline`, `Harness2`, `FastTokenizer`, `Cockpit`, `AgentBus`, `Spaces`, `Config` |
-| `src/runtime/` | `AgentEngine` (`agent_loop.cpp`), `Provider` adapters, `Tools` (CAS disk + PTY shell), `Sandbox/OTel`, `MCP`, `ACP/Protocols`, `LSP`, `WorktreeSubagent`, `Hooks`, `Collie` |
+| `src/runtime/` | Modular runtime (`<= 1,500` LOC per file): `agent_loop*.cpp`, `tools_*.cpp`, `shell_safety.cpp`, `sandbox_kernel.cpp` + `sandbox_otel.cpp`, `cli_providers*.cpp`, `mcp_*.cpp`, `protocols*.cpp`, `lsp_*.cpp`, `memory*.cpp`, `worktree_subagent.cpp`, `hooks*.cpp`, `collie_*.cpp` |
 | `src/warpgrid/`, `include/warpgrid/` | Native **CG/lab WarpGrid** v1 Telemetry (`GET /status`, SSE), Authenticated Control (`AF_UNIX`/`Bearer`), and `WarpGridAdvisor` |
-| `src/supervisor/`, `include/supervisor/` | L1–L7 `SupervisorFunnel`, `LinearRegex` (TTSR Thompson NFA + Lazy DFA), `ShadowModeRecorder` |
-| `src/watchdog/`, `include/watchdog/` | Isolated `mako-watchdog` process (L8 advisory-only `CpuSlmBackend` + tabular baseline) |
+| `src/supervisor/`, `include/supervisor/` | L1–L7 `SupervisorFunnel` (mid-turn + end-of-turn), `LinearRegex` (TTSR Thompson NFA + Lazy DFA), `ShadowModeRecorder` |
+| `src/watchdog/`, `include/watchdog/` | Standalone `mako-watchdog` process (L8 advisory-only `CpuSlmBackend` + tabular baseline; opt-in worker) |
 | `src/storage/`, `include/storage/` | `MakoStore` (SQLite3 WAL + DAG + FTS5) and `ShadowGit` 3-way checkpoint tracker |
 | `src/tui/`, `include/tui/` | 24-bit TrueColor TUI workbench, inline Cockpit bars, draggable scrollbars, diff review, embedded `libvterm` |
 | `src/daemon/`, `include/daemon/` | Detached `mako-daemon` (`epoll`, `signalfd`, `PtyManager`, IPC protocol) |
 | `src/dash/` | `mako-dash` native GTK live dashboard |
-| `src/cli/` | `mako` entrypoint, headless CLI, subcommands (`mcp`, `acp`, `status-wg`, `--demo`) |
-| `tests/`, `bench/` | Deterministic offline C++20 unit suites and hot-path benchmarks |
+| `src/cli/` | `mako` entrypoint, headless CLI, subcommands (`mcp`, `acp`, `status-wg`, `collie-serve`, `--demo`), and modular TUI wiring (`tui_wiring_{core,session,commands,integrations,callbacks,collie}.cpp`, each `<= 1,500` LOC) |
+| `tests/`, `bench/` | Deterministic offline C++20 unit suites (`50+` Make/CTest targets), `tests/journey_e2e.py` (32-check live binary E2E), packaging gates, and hot-path benchmarks |
