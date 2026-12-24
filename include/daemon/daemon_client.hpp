@@ -36,6 +36,10 @@ struct StatusInfo {
     uint32_t clients    = 0;
     uint32_t panes      = 0;
     uint64_t spaces_rev = 0;
+    bool     rss_available = false;
+    uint64_t daemon_rss_kib = 0;
+    uint64_t children_rss_kib = 0;
+    uint64_t rss_per_pane_kib = 0;
 };
 
 struct DaemonEvent {
@@ -53,6 +57,7 @@ struct DaemonEvent {
 
 class DaemonClient {
 public:
+    using StatusInfo = wh::daemon::StatusInfo;
     using EventCallback = std::function<void(const DaemonEvent&)>;
 
     DaemonClient() = default;

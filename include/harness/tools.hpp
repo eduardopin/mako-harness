@@ -5,12 +5,15 @@
 
 #include "hashline.hpp"
 #include "hooks.hpp"
+#include "policy_rules.hpp"
+#include <chrono>
 #include "json.hpp"
 #include "lsp_client.hpp"
 #include "mcp_runtime.hpp"
 #include "skills_agents.hpp"
 #include "types.hpp"
 
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <memory>
@@ -22,6 +25,10 @@
 #include <vector>
 
 namespace wh {
+
+// Create a new private file under a pinned, no-follow directory. Refuse existing files.
+bool create_private_file(const std::filesystem::path& path, const std::string& content,
+                         std::string* err_out = nullptr);
 
 FileDiff compute_file_diff(const std::string& path,
                            const std::string& before,
@@ -45,6 +52,7 @@ class ToolRegistry {
     std::string  workspace_dir_   = ".";
     SecurityMode security_mode_   = SecurityMode::Standard;
     bool         sandbox_enabled_ = true;
+    PolicyRulesEngine policy_rules_;
     std::map<std::string, std::shared_ptr<McpStdioClient>> mcp_clients_;
     std::shared_ptr<McpRuntimeManager>                     mcp_manager_;
     mutable std::mutex                                     promoted_mcp_mu_;
@@ -73,11 +81,13 @@ public:
     explicit ToolRegistry(const HarnessConfig& cfg)
         : workspace_dir_(cfg.workspace_dir.empty() ? "." : cfg.workspace_dir),
           security_mode_(cfg.security_mode),
-          sandbox_enabled_(cfg.sandbox_enabled) {}
+          sandbox_enabled_(cfg.sandbox_enabled), policy_rules_(cfg) {}
 
     const std::string& workspace_dir() const { return workspace_dir_; }
+    bool has_path_ask() const { return policy_rules_.has_path_ask(); }
     void set_workspace_dir(std::string dir) {
         workspace_dir_ = dir.empty() ? "." : std::move(dir);
+        policy_rules_.set_workspace_dir(workspace_dir_);
         if (lsp_manager_) lsp_manager_->set_workspace_dir(workspace_dir_);
     }
 
@@ -166,7 +176,9 @@ public:
                        FileDiff* out_diff = nullptr,
                        const ApprovalFn* approval_fn = nullptr,
                        std::set<std::string>* session_approved_tools = nullptr,
-                       AgentExecutionMode exec_mode = AgentExecutionMode::Auto) const;
+                       AgentExecutionMode exec_mode = AgentExecutionMode::Auto,
+                       std::chrono::steady_clock::time_point deadline =
+                           std::chrono::steady_clock::time_point::max()) const;
 };
 
 } // namespace wh

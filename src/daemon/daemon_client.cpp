@@ -465,6 +465,10 @@ bool DaemonClient::get_status(StatusInfo& out_status, std::string* out_err) {
     out_status.clients    = static_cast<uint32_t>(reply.get("clients").as_int(0));
     out_status.panes      = static_cast<uint32_t>(reply.get("panes").as_int(0));
     out_status.spaces_rev = static_cast<uint64_t>(reply.get("spaces_rev").as_int(0));
+    out_status.rss_available = reply.get("rss_available").as_bool(false);
+    out_status.daemon_rss_kib = reply.get("daemon_rss_kib").as_int(0);
+    out_status.children_rss_kib = reply.get("children_rss_kib").as_int(0);
+    out_status.rss_per_pane_kib = reply.get("rss_per_pane_kib").as_int(0);
     return true;
 }
 

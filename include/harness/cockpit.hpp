@@ -112,7 +112,8 @@ public:
                                          uint32_t cached_tokens,
                                          uint32_t completion_tokens,
                                          double override_in_per_m = 0.0,
-                                         double override_out_per_m = 0.0);
+                                         double override_out_per_m = 0.0,
+                                         bool catalog_only = false);
 
     static std::string format_usd_cost(double usd);
 

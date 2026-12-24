@@ -1146,7 +1146,7 @@ bool TlsHttpPool::post_sse(
     const OpenSslDynLib& lib    = OpenSslDynLib::instance();
     const int64_t inactivity_ms = (inactivity_timeout_ms > 0 ? inactivity_timeout_ms : 120000);
     const int64_t total_cap_ms  = std::max<int64_t>(1800000, inactivity_ms * 15);
-    const int64_t hard_deadline = detail::steady_now_ms() + total_cap_ms;
+    const int64_t hard_deadline = detail::SingleAttemptScope::limit(detail::steady_now_ms() + total_cap_ms);
     auto next_step_deadline = [&]() -> int64_t {
         return std::min(hard_deadline, detail::steady_now_ms() + inactivity_ms);
     };
@@ -1227,7 +1227,11 @@ bool TlsHttpPool::post_sse(
             ssize_t n = ssl_read_some(lib, conn.fd, conn.ssl, tmp, sizeof(tmp),
                                       next_step_deadline(), err_out);
             if (n < 0) { close_conn(conn); return false; }
-            if (n == 0) { can_reuse = false; break; }
+            if (n == 0) {
+                close_conn(conn);
+                err_out = "connection closed before SSE body complete";
+                return false;
+            }
             if (!dec.feed(tmp, static_cast<size_t>(n), feed_sse_bytes) && !stopped_by_cb) {
                 err_out.assign("chunked SSE decode error");
                 close_conn(conn);
@@ -1259,7 +1263,11 @@ bool TlsHttpPool::post_sse(
             size_t ask = std::min(hdrs.content_length - consumed, sizeof(tmp));
             ssize_t n = ssl_read_some(lib, conn.fd, conn.ssl, tmp, ask, next_step_deadline(), err_out);
             if (n < 0) { close_conn(conn); return false; }
-            if (n == 0) { can_reuse = false; break; }
+            if (n == 0) {
+                close_conn(conn);
+                err_out = "connection closed before SSE body complete";
+                return false;
+            }
             consumed += static_cast<size_t>(n);
             if (!feed_sse_bytes(tmp, static_cast<size_t>(n)) && !stopped_by_cb) { close_conn(conn); return false; }
         }

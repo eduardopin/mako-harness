@@ -841,7 +841,9 @@ bool parse_usage_json(const Json& u, UsageStats& out, bool anthropic_additive) {
         out.cached_tokens     = cached;
         out.completion_tokens = completion;
     }
-    return found;
+    out.billed_usd = provider_billed_usd(u);
+    out.measured = found;
+    return found || out.billed_usd.has_value();
 }
 
 struct OpenAISseToolReassemblyState {

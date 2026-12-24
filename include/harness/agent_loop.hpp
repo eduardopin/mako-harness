@@ -42,8 +42,17 @@
 
 namespace wh {
 
-enum class TurnStopReason { Completed, MaxToolRounds, LoopGuardWrapup, Cancelled, Error };
+class SpeculativeReadPool;
+
+enum class TurnStopReason { Completed, MaxToolRounds, LoopGuardWrapup, Cancelled, Error, BudgetExceeded };
 const char* turn_stop_reason_name(TurnStopReason reason) noexcept;
+
+// Optional per-request accounting. A goal may span many provider requests and tool batches.
+struct TurnBudget {
+    std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::time_point::max();
+    std::function<bool(uint32_t prompt_estimate, uint32_t& max_output, std::string& error)> before_request;
+    std::function<TurnStopReason(const UsageStats&, std::string& error)> charge;
+};
 
 struct AgentTurnCallbacks {
     std::function<void(const std::string& delta)>           on_content_delta;
@@ -57,6 +66,7 @@ struct AgentTurnCallbacks {
     std::function<void(const LiveTokenStats& stats)>        on_live_tokens;
     std::function<ApprovalDecision(const ApprovalRequest&)> on_approval_request;
     std::atomic<bool>*                                      cancel_flag = nullptr;
+    const TurnBudget* budget = nullptr;
 };
 
 class AgentEngine {
@@ -69,6 +79,9 @@ public:
         std::string full_assistant_text;
         std::string error;
         uint32_t    tool_calls_executed = 0;
+        uint32_t    speculative_reads_executed = 0;
+        bool        failover_used = false;
+        std::string provider_endpoint_used;
         bool        handoff_triggered = false;
         bool        hit_max_rounds = false;
         CockpitSnapshot cockpit;
@@ -78,6 +91,7 @@ public:
         std::string supervisor_alert;
         bool last_test_passed_after_edit = false;
         std::vector<std::string> mid_turn_supervisor_alerts;
+        std::vector<UsageStats> round_usage; // separate provenance per provider request
     };
 
     struct SubagentRunSummary {
@@ -233,7 +247,7 @@ private:
                                int max_tool_rounds, bool preview_edits,
                                TurnSupervision& supervision);
     bool execute_tool_batch(const std::vector<ToolCall>& acc_calls, const TurnCallbacks& cb,
-                            bool preview_edits, bool round_truncated, TurnResult& res,
+                            bool preview_edits, bool round_truncated, TurnResult& res, SpeculativeReadPool& reads,
                             const std::function<void(const std::string&)>& emit_live_tool_stats,
                             const std::function<void(const ToolCall&, ToolResult&, const FileDiff&, bool)>& finalize_tool_result);
     static int64_t now_ms();

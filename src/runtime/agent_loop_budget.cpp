@@ -414,8 +414,8 @@ bool AgentEngine::apply_pending_diff(const std::string& path, std::string* err_o
 
 HandoffPacket AgentEngine::trigger_handoff(const TurnCallbacks& cb, bool due_to_hicache) {
     auto count_fn = [this](const std::string& s) { return tokenizer_.count_tokens(s); };
-    auto smol_fn  = [this](const std::string& prompt) -> std::string {
-        if (!provider_) return "";
+    auto smol_fn  = [this, &cb](const std::string& prompt) -> std::string {
+        if (!provider_ || cb.budget) return ""; // no unmetered auxiliary requests in goal mode
         std::string err;
         return provider_->complete_smol(prompt, cfg_, err);
     };

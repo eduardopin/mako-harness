@@ -1,4 +1,5 @@
 #include "agent_loop_internal.hpp"
+#include "harness/speculative_reads.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -13,7 +14,7 @@ using namespace agent_detail;
 
 bool AgentEngine::execute_tool_batch(
     const std::vector<ToolCall>& acc_calls, const TurnCallbacks& cb,
-    bool preview_edits, bool round_truncated, TurnResult& res,
+    bool preview_edits, bool round_truncated, TurnResult& res, SpeculativeReadPool& reads,
     const std::function<void(const std::string&)>& emit_live_tool_stats,
     const std::function<void(const ToolCall&, ToolResult&, const FileDiff&, bool)>& finalize_tool_result) {
     // Execute requested tools with role governance + safety policy + Context Mode compression.
@@ -31,8 +32,19 @@ bool AgentEngine::execute_tool_batch(
         return !Json::try_parse(raw, parsed_args) || !parsed_args.is_object();
     };
 
+    using Clock = std::chrono::steady_clock;
+    const auto deadline = cb.budget ? cb.budget->deadline : Clock::time_point::max();
+    if (hooks_.has_pre_tool_hooks()) reads.discard();
+    reads.finish(acc_calls);
     size_t call_idx = 0;
     while (call_idx < acc_calls.size()) {
+        if (Clock::now() >= deadline) {
+            res.ok = false;
+            res.error = "wall_exceeded";
+            res.stop_reason = TurnStopReason::BudgetExceeded;
+            res.cockpit = cockpit_.snapshot();
+            return false;
+        }
         if (cb.cancel_flag && cb.cancel_flag->load(std::memory_order_relaxed)) {
             res.ok = false;
             res.error = "Cancelled by user";
@@ -40,9 +52,26 @@ bool AgentEngine::execute_tool_batch(
             return false;
         }
 
+        // Commit only the matching prefix, using the ordinary ordered result path.
+        const auto& current = acc_calls[call_idx];
+        if (auto result = reads.take(call_idx, current)) {
+            emit_live_tool_stats(current.name);
+            ++res.tool_calls_executed;
+            ++res.speculative_reads_executed;
+            cockpit_.record_tool_call(current.name, current.arguments_json);
+            if (cb.on_tool_start) cb.on_tool_start(current);
+            // As in ToolRegistry, rejected calls never dispatch a post-tool hook.
+            const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now());
+            if (!result->command_hint.empty() && remaining.count() > 0)
+                (void)hooks_.run_post_tool(current.name, *result, std::min<int64_t>(10000, remaining.count()));
+            finalize_tool_result(current, *result, {}, false);
+            ++call_idx;
+            continue;
+        }
+
         // Detect contiguous run of pure read-only tool calls eligible for parallel execution.
         size_t run_end = call_idx;
-        if (acc_calls.size() > 1) {
+        if (deadline == Clock::time_point::max() && acc_calls.size() > 1) {
             while (run_end < acc_calls.size() &&
                    is_parallel_read_only_tool(acc_calls[run_end].name)) {
                 ++run_end;
@@ -319,6 +348,9 @@ bool AgentEngine::execute_tool_batch(
                 (!Json::try_parse(tc.arguments_json, args) || !args.is_object())) {
                 tr.exit_code = 1;
                 tr.output = "Error: Invalid/truncated tool arguments JSON";
+            } else if (cb.budget) {
+                tr.exit_code = 2;
+                tr.output = "Unmetered subagents disabled during goal execution.";
             } else if (g_mako_subagent_depth >= 1) {
                 tr.exit_code = 1;
                 tr.output = "Error: Nested invoke_subagent recursion is disabled (depth limit = 1). Complete the subtask directly.";
@@ -364,7 +396,7 @@ bool AgentEngine::execute_tool_batch(
         } else {
             FileDiff maybe_diff;
             tr = tools_.execute(tc, &policy_, &hooks_, preview_edits, &maybe_diff,
-                                approval_ptr, &session_approved_tools_, execution_mode_);
+                                approval_ptr, &session_approved_tools_, execution_mode_, deadline);
             if ((tc.name == "edit_file" || tc.name == "edit_file_hashline" || tc.name == "write_file") &&
                 tr.exit_code == 0 && !maybe_diff.hunks.empty()) {
                 diff = std::move(maybe_diff);

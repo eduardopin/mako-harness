@@ -14,6 +14,9 @@
 #include <utility>
 #include <vector>
 
+namespace wh::storage { class MakoStore; }
+namespace wh { struct GoalOptions; }
+
 namespace wh::cli {
 
 struct SpaceLaunchSpec {
@@ -32,6 +35,9 @@ struct CliOptions {
     std::string profile_arg;
     std::string briefing_llm;
     std::string endpoint;
+    std::vector<std::string> fallback_endpoints;
+    bool allow_cloud_failover = false;
+    bool speculative_reads = false;
     std::string api_key;
     std::string model_name;
     std::string gguf_path;
@@ -162,6 +168,13 @@ DirectShellPlan classify_direct_shell_command(const std::string& raw_cmd,
                                               bool terminal_input = false);
 
 // Quick / Subcommand / Headless modes (implemented in cli_subcommands.cpp)
+std::string resolve_session_db_path(const CliOptions& opts, const std::string& workspace);
+std::string latest_workspace_session(const storage::MakoStore& store);
+void record_headless_costs(storage::MakoStore& store, const std::string& session_id,
+                           const HarnessConfig& cfg, bool mock, const std::vector<UsageStats>& rounds);
+int run_stats_subcommand(const CliOptions& opts);
+int run_goal_mode(const CliOptions& opts, const GoalOptions& goal, const HarnessConfig& cfg,
+                  const ProfileManager& profiles);
 int run_skills_mode(const std::string& workspace);
 int run_map_mode(const std::string& workspace);
 int run_models_mode();

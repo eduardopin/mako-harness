@@ -206,6 +206,27 @@ bool ChunkedDecoder::feed(
     }
 }
 
+bool is_loopback_host_http(const std::string& host_in) {
+    std::string h;
+    h.reserve(host_in.size());
+    for (char c : host_in) {
+        if (c == '[' || c == ']') continue;
+        h.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+    }
+    if (h.empty()) return false;
+    if (h == "localhost") return true;
+    struct in_addr v4{};
+    if (::inet_pton(AF_INET, h.c_str(), &v4) == 1) {
+        return (ntohl(v4.s_addr) & 0xFF000000u) == 0x7F000000u;
+    }
+    struct in6_addr v6{};
+    if (::inet_pton(AF_INET6, h.c_str(), &v6) == 1) {
+        if (IN6_IS_ADDR_LOOPBACK(&v6)) return true;
+        if (IN6_IS_ADDR_V4MAPPED(&v6) && v6.s6_addr[12] == 127) return true;
+    }
+    return false;
+}
+
 } // namespace detail
 
 namespace {
@@ -720,27 +741,6 @@ std::string read_error_body_from_socket(sock_t fd, const ParsedHeaders& hdrs,
     return out;
 }
 
-bool is_loopback_host_http(const std::string& host_in) {
-    std::string h;
-    h.reserve(host_in.size());
-    for (char c : host_in) {
-        if (c == '[' || c == ']') continue;
-        h.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
-    }
-    if (h.empty()) return false;
-    if (h == "localhost") return true;
-    struct in_addr v4{};
-    if (::inet_pton(AF_INET, h.c_str(), &v4) == 1) {
-        return (ntohl(v4.s_addr) & 0xFF000000u) == 0x7F000000u;
-    }
-    struct in6_addr v6{};
-    if (::inet_pton(AF_INET6, h.c_str(), &v6) == 1) {
-        if (IN6_IS_ADDR_LOOPBACK(&v6)) return true;
-        if (IN6_IS_ADDR_V4MAPPED(&v6) && v6.s6_addr[12] == 127) return true;
-    }
-    return false;
-}
-
 HttpResponse http_request_buffered_once(
     const std::string& method,
     const std::string& url,
@@ -756,7 +756,7 @@ HttpResponse http_request_buffered_once(
         return resp;
     }
     if ((!bearer_key.empty() || has_credential_headers_http(extra_headers)) &&
-        !is_loopback_host_http(u.host)) {
+        !detail::is_loopback_host_http(u.host)) {
         resp.error = "Refusing to send API credentials over non-loopback plaintext http:// URL: " + url;
         return resp;
     }
@@ -901,12 +901,12 @@ bool http_post_sse_impl(
         return false;
     }
     if ((!bearer_key.empty() || has_credential_headers_http(extra_headers)) &&
-        !is_loopback_host_http(u.host)) {
+        !detail::is_loopback_host_http(u.host)) {
         err_out = "Refusing to send API credentials over non-loopback plaintext http:// URL: " + url;
         return false;
     }
 
-    constexpr int kMaxRetries = 3; // 4 total attempts
+    const int kMaxRetries = detail::SingleAttemptScope::active() ? 0 : 3;
 
     for (int attempt = 0; attempt <= kMaxRetries; ++attempt) {
         if (StreamCancelScope::is_cancelled()) {
@@ -918,7 +918,11 @@ bool http_post_sse_impl(
         const int64_t inactivity_ms = (timeout_ms > 0 ? timeout_ms : 120000);
         const int64_t total_cap_ms  = std::max<int64_t>(1800000, inactivity_ms * 15);
         const int64_t attempt_start = detail::steady_now_ms();
-        const int64_t hard_deadline = attempt_start + total_cap_ms;
+        const int64_t hard_deadline = detail::SingleAttemptScope::limit(attempt_start + total_cap_ms);
+        if (hard_deadline <= attempt_start) {
+            err_out = "wall_exceeded";
+            return false;
+        }
         auto next_step_deadline = [&]() -> int64_t {
             return std::min(hard_deadline, detail::steady_now_ms() + inactivity_ms);
         };
@@ -1017,7 +1021,10 @@ bool http_post_sse_impl(
                 // capped by hard_deadline so healthy slow streams never abort at 120s.
                 ssize_t n = recv_some(sock.get(), tmp, sizeof(tmp), next_step_deadline(), err_out);
                 if (n < 0) return false;
-                if (n == 0) break;
+                if (n == 0) {
+                    err_out = "connection closed before SSE body complete";
+                    return false;
+                }
                 if (!dec.feed(tmp, static_cast<size_t>(n), feed_sse_bytes)) {
                     if (stopped_by_cb) return true;
                     err_out = "chunked SSE decode error";
@@ -1038,7 +1045,10 @@ bool http_post_sse_impl(
                 size_t ask = need < sizeof(tmp) ? need : sizeof(tmp);
                 ssize_t n = recv_some(sock.get(), tmp, ask, next_step_deadline(), err_out);
                 if (n < 0) return false;
-                if (n == 0) break;
+                if (n == 0) {
+                    err_out = "connection closed before SSE body complete";
+                    return false;
+                }
                 consumed += static_cast<size_t>(n);
                 if (!feed_sse_bytes(tmp, static_cast<size_t>(n))) {
                     return stopped_by_cb;

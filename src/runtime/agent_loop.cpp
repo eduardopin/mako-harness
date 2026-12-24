@@ -1,5 +1,8 @@
 #include "agent_loop_internal.hpp"
 #include "harness/loop_guard.hpp"
+#include "harness/diagnostics.hpp"
+#include "harness/provider_failover.hpp"
+#include "harness/speculative_reads.hpp"
 #include "harness/sha256.hpp"
 
 #include <algorithm>
@@ -75,6 +78,7 @@ const char* turn_stop_reason_name(TurnStopReason reason) noexcept {
         case TurnStopReason::MaxToolRounds:   return "MaxToolRounds";
         case TurnStopReason::LoopGuardWrapup: return "LoopGuardWrapup";
         case TurnStopReason::Cancelled:       return "Cancelled";
+        case TurnStopReason::BudgetExceeded:  return "BudgetExceeded";
         case TurnStopReason::Error:           return "Error";
     }
     return "Error";
@@ -157,7 +161,7 @@ AgentEngine::TurnResult AgentEngine::run_turn(const std::string& user_prompt,
     // One exit for supervision, including cancellation, provider errors and forced wrap-ups.
     TurnSupervision supervision{*this, cockpit_.snapshot(), {}};
     auto res = run_tool_rounds(user_prompt, cb, max_tool_rounds, preview_edits, supervision);
-    if (!res.ok) {
+    if (!res.ok && res.stop_reason != TurnStopReason::BudgetExceeded) {
         res.stop_reason = cb.cancel_flag && cb.cancel_flag->load(std::memory_order_relaxed)
                             ? TurnStopReason::Cancelled : TurnStopReason::Error;
     }
@@ -188,7 +192,23 @@ AgentEngine::TurnResult AgentEngine::run_tool_rounds(const std::string& user_pro
                                                      bool preview_edits,
                                                      TurnSupervision& supervision) {
     TurnResult res;
+    const auto chat_provider = FailoverProvider::configured(provider_, cfg_);
+    res.provider_endpoint_used = cfg_.endpoint;
     auto& event = supervision.event;
+    auto charge_request = [&] {
+        if (!cb.budget) return true;
+        auto stop = cb.budget->charge ? cb.budget->charge(res.round_usage.back(), res.error)
+                                      : TurnStopReason::Completed;
+        if (stop == TurnStopReason::Completed && std::chrono::steady_clock::now() >= cb.budget->deadline) {
+            res.error = "wall_exceeded";
+            stop = TurnStopReason::BudgetExceeded;
+        }
+        if (stop == TurnStopReason::Completed) return true;
+        res.ok = false;
+        res.stop_reason = stop;
+        res.cockpit = cockpit_.snapshot();
+        return false;
+    };
     ++turn_index_;
 
     // Append user message to append-only history (Zone 2).
@@ -289,6 +309,7 @@ AgentEngine::TurnResult AgentEngine::run_tool_rounds(const std::string& user_pro
     const bool explicit_squad =
         (user_prompt.rfind("/squad", 0) == 0 || user_prompt.rfind("[SQUAD]", 0) == 0);
     const bool squad_mission_active =
+        !cb.budget && // auxiliary requests do not report per-request usage
         (g_mako_subagent_depth == 0) &&
         !is_mock_turn &&
         (execution_mode_ != AgentExecutionMode::Plan) &&
@@ -417,8 +438,6 @@ AgentEngine::TurnResult AgentEngine::run_tool_rounds(const std::string& user_pro
     auto ctx_is_from_server = [&]() {
         return server_ctx_tokens > 0 && cockpit_.snapshot().ctx_used_tokens == server_ctx_tokens;
     };
-    std::string last_failed_tool_sig;
-    int consecutive_same_failed_tool = 0;
 
     for (int round = 0; round <= effective_max_rounds; ++round) {
         const uint32_t hard_ctx_limit = (cfg_.ctx_hard_limit > 0) ? cfg_.ctx_hard_limit : 65536u;
@@ -566,6 +585,7 @@ AgentEngine::TurnResult AgentEngine::run_tool_rounds(const std::string& user_pro
                            std::make_move_iterator(mem_schemas.end()));
         }
 
+        if (cb.budget) std::erase_if(schemas, [](const auto& s) { return s.first == "invoke_subagent"; });
         if (wrapup_round) schemas.clear();
 
         uint32_t schema_tokens = 0;
@@ -708,12 +728,25 @@ AgentEngine::TurnResult AgentEngine::run_tool_rounds(const std::string& user_pro
         bool round_emitted_text = false;
         bool round_truncated = false;
         bool round_loop_stopped = false;
+        SpeculativeReadPool reads(*this, cb);
+        if (wrapup_round) reads.discard();
         std::string round_loop_detail;
         const bool can_retry_loop =
             (loop_recoveries < kMaxLoopRecoveries && round < effective_max_rounds);
         {
             StreamCancelScope cancel_scope(cb.cancel_flag);
             CompletionOptions call_opts;
+            if (cb.budget) call_opts.deadline = cb.budget->deadline;
+            call_opts.on_log = cb.on_log;
+            call_opts.on_failover = [&](const std::string& endpoint) {
+                res.failover_used = true;
+                res.provider_endpoint_used = endpoint;
+            };
+            if (reads.enabled()) {
+                call_opts.on_tool_call_ready = [&](size_t index, const ToolCall& tc) {
+                    reads.submit(index, tc);
+                };
+            }
             call_opts.cache_write           = true;
             call_opts.priority              = "interactive";
             call_opts.cache_key             = session_cache_key;
@@ -731,7 +764,16 @@ AgentEngine::TurnResult AgentEngine::run_tool_rounds(const std::string& user_pro
                 call_opts.tool_choice = "required";
             }
             force_tool_choice_required = false;
-            ok = provider_->stream_chat_with_options(
+            const bool expired = std::chrono::steady_clock::now() >= call_opts.deadline;
+            if (expired || (cb.budget && cb.budget->before_request &&
+                !cb.budget->before_request(est_prompt_tokens, round_cfg.max_output_tokens, res.error))) {
+                if (expired) res.error = "wall_exceeded";
+                res.ok = false;
+                res.stop_reason = TurnStopReason::BudgetExceeded;
+                res.cockpit = cockpit_.snapshot();
+                return res;
+            }
+            ok = chat_provider->stream_chat_with_options(
                 wire_msgs, schemas, round_cfg, call_opts,
                 [&](const ProviderChunk& ch) {
                     if (cb.cancel_flag && cb.cancel_flag->load(std::memory_order_relaxed)) {
@@ -799,9 +841,18 @@ AgentEngine::TurnResult AgentEngine::run_tool_rounds(const std::string& user_pro
                         st.tok_per_sec      = static_cast<float>(static_cast<double>(total_out) / decode_s);
                         cb.on_live_tokens(st);
                     }
-                    for (const auto& tc : ch.tool_calls) acc_calls.push_back(tc);
+                    if (round_truncated || round_loop_stopped) reads.discard();
+                    for (const auto& tc : ch.tool_calls) {
+                        if (tc.arguments_json.starts_with("__MAKO_TRUNCATED_TOOL_CALL__:")) reads.discard();
+                        reads.submit(acc_calls.size(), tc);
+                        acc_calls.push_back(tc);
+                    }
                     if (ch.has_usage) {
-                        last_usage = ch.usage;
+                        // An explicit bill may arrive separately from the token counters.
+                        const auto billed = ch.usage.billed_usd ? ch.usage.billed_usd : last_usage.billed_usd;
+                        if (!got_usage || ch.usage.prompt_tokens || ch.usage.completion_tokens)
+                            last_usage = ch.usage;
+                        last_usage.billed_usd = billed;
                         got_usage = true;
                     }
                 },
@@ -809,9 +860,14 @@ AgentEngine::TurnResult AgentEngine::run_tool_rounds(const std::string& user_pro
         }
 
         const bool cancelled = cb.cancel_flag && cb.cancel_flag->load(std::memory_order_relaxed);
+        if (!ok || cancelled || acc_calls.empty()) reads.discard();
         if (!ok || cancelled) {
+            // Count failed requests as rounds too, without inventing usage for them.
+            if (!got_usage) last_usage.measured = false;
+            res.round_usage.push_back(last_usage);
             record_llm_span(false, tokenizer_.count_tokens(acc_reasoning + acc_content),
                             cancelled ? "Cancelled by user" : (err.empty() ? "provider request failed" : err));
+            if (!charge_request()) return res;
         }
         if (!ok) {
             // Universal vision-rejection recovery (any backend, no /status needed): the server refused
@@ -920,7 +976,7 @@ AgentEngine::TurnResult AgentEngine::run_tool_rounds(const std::string& user_pro
                 (reached_round_cap_before_batch || at_round_cap)
                     ? "[mako] Reached max tool rounds limit (" + std::to_string(effective_max_rounds) +
                           " rounds, " + std::to_string(res.tool_calls_executed) + " tool call(s) executed)."
-                    : "[mako] Loop guard ended the turn: repeated read-only inspection without progress (" +
+                    : "[mako] Loop guard ended the turn: repeated calls without progress (" +
                           std::to_string(res.tool_calls_executed) + " tool call(s) executed).";
             if (cb.on_content_delta) {
                 if (prev_round_emitted_text && last_emitted_char != '\n') {
@@ -965,10 +1021,17 @@ AgentEngine::TurnResult AgentEngine::run_tool_rounds(const std::string& user_pro
 
         // Completion usage already includes reasoning. Supply text to L3 without charging L1 twice.
         event.thinking_text += acc_reasoning;
+        // A cost-only stream can carry a usage object with no token counters.
+        if (cb.budget && got_usage && !last_usage.prompt_tokens && !last_usage.completion_tokens) {
+            last_usage.prompt_tokens = est_prompt_tokens;
+            last_usage.completion_tokens = am_tokens;
+            last_usage.measured = false;
+        }
         if (got_usage) {
             if (last_usage.prompt_tokens > 0) {
                 tokenizer_.reconcile_usage(est_prompt_tokens, last_usage.prompt_tokens);
             }
+            res.round_usage.push_back(last_usage);
             cockpit_.record_turn_usage(last_usage, now_ms());
         } else {
             UsageStats synth;
@@ -976,8 +1039,11 @@ AgentEngine::TurnResult AgentEngine::run_tool_rounds(const std::string& user_pro
             synth.cached_tokens     = 0; // the server reported nothing; a frozen prefix is not a cache hit
             synth.measured          = false;
             synth.completion_tokens = am_tokens;
+            res.round_usage.push_back(synth);
             cockpit_.record_turn_usage(synth, now_ms());
         }
+        // Settle each request before any retry, tool (including writes), or final answer.
+        if (!charge_request()) return res;
         poll_warpgrid_status(false, &event.warpgrid);
         refresh_context_count();
         // The server's token count is authoritative in both directions (it also drops after compaction).
@@ -1203,6 +1269,9 @@ AgentEngine::TurnResult AgentEngine::run_tool_rounds(const std::string& user_pro
                                         bool has_diff) {
             record_supervisor_result(event, tc, tr, diff, preview_edits);
             const std::string noop_note = loop_guard.observe_result(tc, tr.output, tr.exit_code);
+            const bool long_output = tr.output.size() > 2048;
+            std::vector<DiagnosticEntry> diagnostics;
+            if (tr.exit_code != 0 && !tr.pruned) diagnostics = extract_error_diagnostics(tr.output);
             if (tc.name == "run_command" || tc.name == "grep_search" || tc.name == "list_files") {
                 // Context Mode / LeanREA evidence-first output compression (65-92% token savings on both WarpGrid & Frontier!)
                 const size_t comp_thresh = (tc.name == "run_command") ? 3600u : 4200u;
@@ -1242,26 +1311,9 @@ AgentEngine::TurnResult AgentEngine::run_tool_rounds(const std::string& user_pro
             } else if (!tr.artifact_id.empty()) {
                 cockpit_.record_pruned(1);
             }
-            // After the offload, so the guard notes always stay visible to the model.
-            // L2 identical failing tool-call loop guard: break repeated identical failures on the 2nd strike!
-            if (tr.exit_code != 0) {
-                const std::string fail_sig = tc.name + "\n" + tc.arguments_json;
-                if (fail_sig == last_failed_tool_sig) {
-                    ++consecutive_same_failed_tool;
-                } else {
-                    last_failed_tool_sig = fail_sig;
-                    consecutive_same_failed_tool = 1;
-                }
-                if (consecutive_same_failed_tool >= 2) {
-                    tr.output += "\n[MAKO:LOOP_GUARD] Voce acabou de executar exatamente esta mesma chamada (" +
-                                 tc.name + ") com os mesmos argumentos e ela falhou novamente (exit=" +
-                                 std::to_string(tr.exit_code) +
-                                 "). NAO repita a mesma chamada — corrija os argumentos ou use outra ferramenta (ex: read_file / write_file).";
-                }
-            } else {
-                last_failed_tool_sig.clear();
-                consecutive_same_failed_tool = 0;
-            }
+            // Extract before either compression pass, publish only after offload.
+            if (!diagnostics.empty() && (long_output || tr.pruned || !tr.artifact_id.empty()))
+                tr.output.insert(0, format_error_diagnostics_block(diagnostics));
             if (!noop_note.empty()) tr.output += "\n" + noop_note;
             // Parallel reads also finalize in request order. At the last result every tool has
             // been recorded, and the directive still fits before token counting and publication.
@@ -1301,11 +1353,14 @@ AgentEngine::TurnResult AgentEngine::run_tool_rounds(const std::string& user_pro
             }
         };
 
-        if (!execute_tool_batch(acc_calls, cb, preview_edits, round_truncated, res,
+        if (!execute_tool_batch(acc_calls, cb, preview_edits, round_truncated, res, reads,
                                 emit_live_tool_stats, finalize_tool_result)) {
             return res;
         }
-        if (loop_guard.identical_wrapup()) {
+        if (loop_guard.repeated_failure_wrapup()) {
+            force_final_wrapup = true;
+            if (cb.on_log) cb.on_log("[loop-guard] Falhas consecutivas — encerrando com resposta final");
+        } else if (loop_guard.identical_wrapup()) {
             force_final_wrapup = true;
             if (cb.on_log) cb.on_log("[loop-guard] " + std::to_string(LoopGuard::kIdenticalForceStrikes) +
                                      " rodadas com chamadas e resultados identicos — encerrando com resposta final");

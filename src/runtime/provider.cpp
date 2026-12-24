@@ -1,11 +1,21 @@
 #include "harness/provider.hpp"
+#include "cli_providers_internal.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <map>
 #include <unordered_map>
 #include <utility>
 
 namespace wh {
+
+std::optional<double> provider_billed_usd(const Json& usage) {
+    for (auto key : {"billed_usd", "billed_cost_usd", "cost_usd"}) {
+        const double amount = usage.get(key).as_num(-1);
+        if (amount >= 0 && std::isfinite(amount)) return amount;
+    }
+    return std::nullopt;
+}
 
 std::string OpenAICompatProvider::chat_completions_url(const std::string& endpoint) {
     std::string base = endpoint;
@@ -40,6 +50,17 @@ std::string OpenAICompatProvider::status_url(const std::string& endpoint) {
 }
 
 namespace {
+
+bool post_chat_sse(const std::string& url, const std::string& body,
+                   const std::function<bool(const std::string&)>& on_data,
+                   std::string& error, const std::string& key) {
+    if (!cli_detail::is_https_url(url))
+        return http_post_sse(url, body, on_data, error, 120000, key);
+    std::vector<std::pair<std::string, std::string>> headers;
+    if (!key.empty()) headers.emplace_back("Authorization", "Bearer " + key);
+    return cloud_detail::execute_native_sse_request({}, url, headers, body,
+        [&](const std::string&, const std::string& data) { return on_data(data); }, error);
+}
 
 Json build_warpgrid_options_json(const CompletionOptions& opts) {
     Json wg = Json::object();
@@ -274,6 +295,10 @@ bool OpenAICompatProvider::stream_chat_with_options(
     std::map<int, ToolCall> pending_calls;
     SseToolReassemblyState reasm;
     bool emitted_done = false;
+    bool saw_finish = false;
+    bool stream_error = false;
+    int next_ready = 0;
+    bool preview_open = static_cast<bool>(opts.on_tool_call_ready);
     bool truncated_finish = false;
     bool cancelled = false;
 
@@ -316,7 +341,7 @@ bool OpenAICompatProvider::stream_chat_with_options(
         return false;
     }
 
-    bool ok = http_post_sse(
+    bool ok = post_chat_sse(
         url, body,
         [&](const std::string& data_line) -> bool {
             if (StreamCancelScope::is_cancelled()) {
@@ -336,6 +361,10 @@ bool OpenAICompatProvider::stream_chat_with_options(
             Json obj;
             if (!Json::try_parse(data_line, obj) || !obj.is_object()) {
                 return true; // Ignore non-JSON SSE keepalive/comments.
+            }
+            if (!obj.get("error").is_null() || obj.get("type").as_str() == "error") {
+                stream_error = true;
+                return false;
             }
 
             ProviderChunk chunk;
@@ -455,6 +484,26 @@ bool OpenAICompatProvider::stream_chat_with_options(
                                     reasm.wire_ordinal_to_slot[{raw_idx, ordinal}] = slot;
                                 }
                             }
+                            // Only an explicit, contiguous index transition can close a call early.
+                            // Keep the complete reassembly map for late/interleaved fragments. Final
+                            // tool_calls remain authoritative and must exactly match each preview.
+                            if (preview_open) {
+                                if (jtc.get("index").as_num(-1) != slot || raw_idx != slot || slot < next_ready ||
+                                    slot > next_ready + 1) {
+                                    preview_open = false;
+                                } else if (slot == next_ready + 1) {
+                                    auto prev = pending_calls.find(next_ready);
+                                    if (prev == pending_calls.end() || prev->second.arguments_json.empty() ||
+                                        !is_valid_tool_call(prev->second)) {
+                                        preview_open = false;
+                                    } else {
+                                        ToolCall ready = prev->second;
+                                        if (ready.id.empty()) ready.id = "call_" + std::to_string(next_ready);
+                                        opts.on_tool_call_ready(next_ready, ready);
+                                        ++next_ready;
+                                    }
+                                }
+                            }
                             ToolCall& acc = pending_calls[slot];
                             if (!jtc_id.empty()) {
                                 acc.id = jtc_id;
@@ -497,7 +546,13 @@ bool OpenAICompatProvider::stream_chat_with_options(
                 }
 
                 if (choice.get("finish_reason").is_string() && !choice.get("finish_reason").as_str().empty()) {
+                    saw_finish = true;
+                    preview_open = false;
                     chunk.finish_reason = choice.get("finish_reason").as_str();
+                    if (chunk.finish_reason == "error") {
+                        stream_error = true;
+                        return false;
+                    }
                     const bool is_trunc =
                         (chunk.finish_reason == "length" || chunk.finish_reason == "max_tokens");
                     if (is_trunc) truncated_finish = true;
@@ -508,6 +563,7 @@ bool OpenAICompatProvider::stream_chat_with_options(
 
             if (obj.has("usage") && obj.get("usage").is_object()) {
                 const Json& u = obj.get("usage");
+                chunk.usage.billed_usd = provider_billed_usd(u);
                 chunk.usage.prompt_tokens = static_cast<uint32_t>(std::max<int64_t>(0, u.get("prompt_tokens").as_int(0)));
                 chunk.usage.completion_tokens = static_cast<uint32_t>(std::max<int64_t>(0, u.get("completion_tokens").as_int(0)));
                 chunk.has_usage = chunk.usage.prompt_tokens > 0 || chunk.usage.completion_tokens > 0;
@@ -539,6 +595,7 @@ bool OpenAICompatProvider::stream_chat_with_options(
             // A separate timings event must not replace the last real usage report.
             chunk.usage.measured = chunk.has_usage;
             if (!chunk.has_usage) chunk.usage.cached_tokens = 0;
+            if (chunk.usage.billed_usd) chunk.has_usage = true;
 
             if (obj.has("warpgrid_loop") && obj.get("warpgrid_loop").is_object()) {
                 const Json& wl = obj.get("warpgrid_loop");
@@ -565,16 +622,21 @@ bool OpenAICompatProvider::stream_chat_with_options(
                 return false;
             }
             return true;
-        },
-        err_out,
-        120000,
-        cfg.api_key);
+        }, err_out, cfg.api_key);
 
     if (cancelled) {
         err_out = "Cancelled by user";
         return false;
     }
+    if (stream_error) {
+        err_out = "Provider reported an SSE stream error";
+        return false;
+    }
 
+    if (ok && !emitted_done && !saw_finish && pending_calls.empty() && detail::SingleAttemptScope::active()) {
+        err_out = "connection closed before SSE completion";
+        return false;
+    }
     if (ok && !emitted_done) {
         ProviderChunk done_chunk;
         const bool had_pending = !pending_calls.empty();

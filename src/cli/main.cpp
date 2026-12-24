@@ -4,18 +4,29 @@
 
 #include "cli_internal.hpp"
 #include "harness/platform.hpp"
+#include "harness/goal_runner.hpp"
 
 #include <algorithm>
+#include <charconv>
+#include <cmath>
 #include <cstdio>
+#include <set>
 #include <filesystem>
 #include <string>
 #include <vector>
 
 int main(int argc, char** argv) {
     wh::cli::CliOptions opts;
+    wh::GoalOptions goal;
+    std::set<std::string> goal_flags;
 
     if (argc >= 2) {
         std::string first = argv[1];
+        if (first == "stats" || first == "harness-compare" || first == "skill") {
+            opts.subcmd = first;
+            opts.subargs.assign(argv + 2, argv + argc);
+            return wh::cli::run_stats_subcommand(opts);
+        }
         if (first == "dashboard" || first == "dash") {
             std::vector<std::string> dargs;
             dargs.reserve(static_cast<size_t>(argc - 2));
@@ -33,6 +44,9 @@ int main(int argc, char** argv) {
                 if (a == "--workspace" && i + 1 < argc) { opts.workspace = argv[++i]; opts.workspace_explicit = true; }
                 else if (a == "--space" && i + 1 < argc) { opts.extra_spaces.push_back(argv[++i]); }
                 else if (a == "--config" && i + 1 < argc) { opts.config_path = argv[++i]; opts.explicit_config = true; }
+                else if (a == "--fallback-endpoint" && i + 1 < argc) opts.fallback_endpoints.push_back(argv[++i]);
+                else if (a == "--allow-cloud-failover") opts.allow_cloud_failover = true;
+                else if (a == "--speculative-reads") opts.speculative_reads = true;
                 else if (a == "--endpoint" && i + 1 < argc) { opts.endpoint = argv[++i]; opts.explicit_endpoint = true; }
                 else if (a == "--api-key" && i + 1 < argc) { opts.api_key = argv[++i]; opts.explicit_api_key = true; }
                 else if (a == "--model" && i + 1 < argc) { opts.model_name = argv[++i]; opts.explicit_model = true; }
@@ -74,7 +88,38 @@ int main(int argc, char** argv) {
 
     for (int i = opts.subcmd.empty() ? 1 : argc; i < argc; ++i) {
         std::string a = argv[i];
-        if (a == "-h" || a == "--help") { wh::cli::print_help(argv[0]); return 0; }
+        if (a == "-h" || a == "--help") {
+            wh::cli::print_help(argv[0]);
+            std::fprintf(stderr, "  --goal TEXT --goal-verify CMD   Run until independent verification passes\n"
+                                 "    [--max-tokens N] [--max-usd X] [--max-wall-sec S] [--max-verify-retries K]\n"
+                                 "    Zero disables a cap. Verification retries default to 2 (0..10).\n");
+            return 0;
+        }
+        else if (a == "--goal" || a == "--goal-verify" || a == "--max-tokens" ||
+                 a == "--max-usd" || a == "--max-wall-sec" || a == "--max-verify-retries") {
+            if (!goal_flags.insert(a).second || ++i >= argc || !*argv[i]) {
+                std::fprintf(stderr, "Expected one value for %s\n", a.c_str());
+                return 1;
+            }
+            const std::string value = argv[i];
+            auto number = [&](auto& out) {
+                const char* end = value.data() + value.size();
+                const auto parsed = std::from_chars(value.data(), end, out);
+                return parsed.ec == std::errc{} && parsed.ptr == end;
+            };
+            bool valid = true;
+            if (a == "--goal") goal.text = value;
+            else if (a == "--goal-verify") goal.verify = value;
+            else if (a == "--max-tokens") valid = number(goal.max_tokens) && goal.max_tokens >= 0;
+            else if (a == "--max-usd")
+                valid = number(goal.max_usd) && std::isfinite(goal.max_usd) && goal.max_usd >= 0;
+            else if (a == "--max-wall-sec") valid = number(goal.max_wall_sec) && goal.max_wall_sec >= 0;
+            else valid = number(goal.max_verify_retries);
+            if (!valid) {
+                std::fprintf(stderr, "Invalid value for %s\n", a.c_str());
+                return 1;
+            }
+        }
         else if (a == "--demo") opts.demo_mode = true;
         else if (a == "--snapshot") opts.snapshot_mode = true;
         else if (a == "--plain") opts.plain_snapshot = true;
@@ -123,6 +168,9 @@ int main(int argc, char** argv) {
         else if (a == "--collie-socket" && i + 1 < argc) opts.collie_socket = argv[++i];
         else if (a == "--collie-http" && i + 1 < argc) opts.collie_http = argv[++i];
         else if (a == "--collie-token" && i + 1 < argc) opts.collie_token = argv[++i];
+        else if (a == "--fallback-endpoint" && i + 1 < argc) opts.fallback_endpoints.push_back(argv[++i]);
+        else if (a == "--allow-cloud-failover") opts.allow_cloud_failover = true;
+        else if (a == "--speculative-reads") opts.speculative_reads = true;
         else if (a == "--endpoint" && i + 1 < argc) { opts.endpoint = argv[++i]; opts.explicit_endpoint = true; }
         else if (a == "--api-key" && i + 1 < argc) { opts.api_key = argv[++i]; opts.explicit_api_key = true; }
         else if (a == "--model" && i + 1 < argc) { opts.model_name = argv[++i]; opts.explicit_model = true; }
@@ -157,6 +205,10 @@ int main(int argc, char** argv) {
         }
     }
 
+    if (!goal_flags.empty() && (goal.text.empty() || goal.verify.empty() || !opts.prompt.empty())) {
+        std::fprintf(stderr, "Expected --goal TEXT and --goal-verify CMD without --prompt\n");
+        return 1;
+    }
     if (opts.skills_mode) return wh::cli::run_skills_mode(opts.workspace);
     if (opts.map_mode)    return wh::cli::run_map_mode(opts.workspace);
     if (opts.models_mode) return wh::cli::run_models_mode();
@@ -180,6 +232,9 @@ int main(int argc, char** argv) {
         opts.toml_has_eff_ctx = true;
     }
     cfg.workspace_dir = opts.workspace;
+    if (!opts.fallback_endpoints.empty()) cfg.fallback_endpoints = opts.fallback_endpoints;
+    if (opts.allow_cloud_failover) cfg.allow_cloud_failover = true;
+    if (opts.speculative_reads) cfg.speculative_reads = true;
     if (opts.no_sandbox) {
         cfg.sandbox_enabled = false;
     }
@@ -404,6 +459,7 @@ int main(int argc, char** argv) {
     if (opts.snapshot_mode) {
         return wh::cli::run_snapshot_mode(opts, cfg, profile_mgr, disc, launch_spaces);
     }
+    if (!goal_flags.empty()) return wh::cli::run_goal_mode(opts, goal, cfg, profile_mgr);
     if (!opts.prompt.empty()) {
         return wh::cli::run_headless_prompt_mode(opts, cfg, profile_mgr);
     }

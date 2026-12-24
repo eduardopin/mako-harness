@@ -231,6 +231,7 @@ struct KernelSandboxConfig {
     LandlockPolicy landlock;
     // Optional environment variable overrides applied inside the child process before execvp.
     std::vector<std::pair<std::string, std::string>> env_overrides;
+    size_t output_limit = 2 * 1024 * 1024;
 };
 
 // Applies enabled Landlock + Seccomp restrictions inside the current (child) process.

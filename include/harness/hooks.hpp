@@ -20,7 +20,8 @@ enum class HookAction : uint8_t {
     Allow = 0,
     Block = 1,
     Ask   = 2,
-    Defer = 3
+    Defer = 3,
+    Rewrite = 4
 };
 
 using HookDecision = HookAction;
@@ -31,6 +32,7 @@ inline const char* hook_decision_name(HookDecision d) {
         case HookDecision::Block: return "block";
         case HookDecision::Ask:   return "ask";
         case HookDecision::Defer: return "defer";
+        case HookDecision::Rewrite: return "rewrite";
     }
     return "block";
 }
@@ -58,6 +60,7 @@ struct HookOutcome {
     std::string expected_sha256 = {}; // populated on trusted_hash mismatch
     std::string actual_sha256   = {}; // populated on trusted_hash failure/mismatch
     bool        trust_blocked   = false;
+    std::string rewritten_args_json = {};
 
     HookDecision decision() const { return action; }
     bool is_deferred() const { return action == HookDecision::Defer; }
@@ -286,8 +289,15 @@ public:
     bool unregister_inproc_hook(const std::string& id);
     void clear_inproc_hooks();
     size_t inproc_hook_count() const { return inproc_hooks_.size(); }
+    bool has_pre_tool_hooks() const {
+        if (!pre_tool_cmd_.empty()) return true;
+        for (const auto& hook : inproc_hooks_)
+            if (hook.event == "pre_tool" || hook.event == "*" || hook.event == "PreToolUse") return true;
+        return false;
+    }
 
     // Runs an external hook command via /bin/sh -c with JSON payload delivered strictly on stdin.
+    // pre_tool can also return {"decision":"rewrite","arguments":{...}}.
     // Supports JSON response {"decision":"defer"|"block"|"ask"|"allow","reason":"...","ask_id":"..."}.
     // Exit 0 -> Allow (unless JSON decision overrides); Exit 2 -> Block with reason; other non-zero -> Block.
     static HookOutcome run_command_hook(const std::string& command,

@@ -46,11 +46,21 @@ file(GLOB MAKO_SUPERVISOR_SRCS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/sr
 file(GLOB MAKO_ECOSYSTEM_SRCS  CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/ecosystem/*.cpp")
 file(GLOB LIBVTERM_C_SRCS      CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/libvterm/src/*.c")
 
+# Harness comparison depends on AgentEngine and belongs to the runtime archive.
+list(REMOVE_ITEM MAKO_CORE_SRCS "${CMAKE_CURRENT_SOURCE_DIR}/src/core/harness_compare.cpp")
+list(APPEND MAKO_RUNTIME_SRCS "${CMAKE_CURRENT_SOURCE_DIR}/src/core/harness_compare.cpp")
+
 add_library(mako_core STATIC ${MAKO_CORE_SRCS})
 target_link_libraries(mako_core PUBLIC mako_compile_opts)
 
+list(APPEND MAKO_RUNTIME_SRCS
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/provider_failover.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/speculative_reads.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/policy_rules.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/goal_runner.cpp")
+list(REMOVE_DUPLICATES MAKO_RUNTIME_SRCS)
 add_library(mako_runtime STATIC ${MAKO_RUNTIME_SRCS})
-target_link_libraries(mako_runtime PUBLIC mako_supervisor mako_core)
+target_link_libraries(mako_runtime PUBLIC mako_supervisor mako_core PRIVATE mako_storage)
 
 add_library(mako_tui STATIC ${MAKO_TUI_SRCS})
 target_link_libraries(mako_tui PUBLIC mako_core mako_runtime)
@@ -73,12 +83,13 @@ add_library(mako_supervisor STATIC ${MAKO_SUPERVISOR_SRCS})
 target_link_libraries(mako_supervisor PUBLIC mako_warpgrid mako_core)
 
 add_library(mako_ecosystem STATIC ${MAKO_ECOSYSTEM_SRCS})
-target_link_libraries(mako_ecosystem PUBLIC mako_runtime mako_core)
+target_link_libraries(mako_ecosystem PUBLIC mako_storage mako_runtime mako_core)
 
 # Persistent daemon & on-demand watchdog (POSIX/Linux)
 if(UNIX AND NOT APPLE)
     add_library(mako_daemon_lib STATIC
         src/daemon/ipc_protocol.cpp
+        src/daemon/daemon_rss.cpp
         src/daemon/pty_manager.cpp
         src/daemon/mako_daemon.cpp
         src/daemon/daemon_client.cpp
@@ -254,6 +265,21 @@ if(UNIX)
 endif()
 
 if(UNIX AND NOT APPLE)
+    add_executable(test_v45_wave3 tests/test_v45_wave3.cpp)
+    target_link_libraries(test_v45_wave3 PRIVATE mako_runtime mako_storage mako_core)
+    add_dependencies(test_v45_wave3 mako)
+    add_test(NAME test_v45_wave3 COMMAND test_v45_wave3)
+
+    add_executable(test_v45_wave2 tests/test_v45_wave2.cpp)
+    target_link_libraries(test_v45_wave2 PRIVATE mako_runtime mako_storage mako_core)
+    add_dependencies(test_v45_wave2 mako)
+    add_test(NAME test_v45_wave2 COMMAND test_v45_wave2)
+
+    add_executable(test_v45_wave1 tests/test_v45_wave1.cpp)
+    target_link_libraries(test_v45_wave1 PRIVATE mako_ecosystem mako_daemon_lib mako_vterm mako_tui mako_storage mako_runtime mako_core)
+    add_dependencies(test_v45_wave1 mako mako-daemon)
+    add_test(NAME test_v45_wave1 COMMAND test_v45_wave1)
+
     add_executable(test_f1_daemon_detach tests/test_f1_daemon_detach.cpp)
     target_link_libraries(test_f1_daemon_detach PRIVATE mako_daemon_lib mako_vterm mako_tui mako_storage mako_runtime mako_core)
     add_test(NAME test_f1_daemon_detach COMMAND test_f1_daemon_detach)

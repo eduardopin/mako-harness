@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -538,6 +539,7 @@ struct UsageStats {
     float    decode_tok_s      = 0.0f;
     float    prefill_tok_s     = 0.0f;
     bool     measured          = true;  // false: the server sent no usage, token counts are estimates
+    std::optional<double> billed_usd = std::nullopt; // only an explicit provider charge, including zero
 };
 
 struct ProviderChunk {
@@ -638,10 +640,17 @@ public:
     }
 };
 
+struct PolicyRules {
+    std::vector<std::string> path_deny, path_ask, command_deny, command_ask;
+};
+
 struct HarnessConfig {
     // [model]
     std::string provider            = "warpgrid"; // warpgrid | openai | mock
     std::string endpoint            = "http://127.0.0.1:8080";
+    std::vector<std::string> fallback_endpoints;
+    bool        allow_cloud_failover = false;
+    bool        speculative_reads    = false;
     std::string api_key;
     std::string model_name          = "local-slm";
     std::string gguf_path;          // optional: load exact GGUF tokenizer
@@ -667,6 +676,8 @@ struct HarnessConfig {
     float       auto_handoff_effective_pct  = 75.0f; // trigger N2 silent handoff at 75%
     float       hicache_compact_pct         = 70.0f; // trigger N0 microcompact when WarpGrid HiCache >= 70%
     float       hicache_handoff_pct         = 80.0f; // mandatory N2 auto-handoff BEFORE WarpGrid HiCache >= 80%
+
+    PolicyRules policy; // [policy], additive restrictions only
 
     // [safety]
     SafetyMode         safety_mode           = SafetyMode::AskWrites;

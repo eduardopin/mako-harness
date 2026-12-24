@@ -392,6 +392,31 @@ bool is_listing_git_branch(const std::vector<std::string>& toks) {
 
 } // namespace
 
+std::vector<std::string> normalized_shell_commands(const std::string& cmd) {
+    std::vector<std::string> commands;
+    for (const auto& segment : split_shell_segments(join_shell_words(cmd))) {
+        const auto tokens = unquoted_tokens(segment.text);
+        size_t word = command_word_index(tokens);
+        if (word >= tokens.size()) continue;
+        auto append = [&](size_t start) {
+            auto text = cmd_basename(tokens[start]);
+            for (size_t i = start + 1; i < tokens.size(); ++i) text += " " + tokens[i];
+            commands.push_back(std::move(text));
+        };
+        append(word);
+        // Also consider the program after a common wrapper, e.g. env FOO=1 command ...
+        if (!runs_another_command(command_name(tokens[word]))) continue;
+        while (++word < tokens.size()) {
+            const auto& t = tokens[word];
+            if (t.starts_with('-') || t.find('=') != std::string::npos ||
+                runs_another_command(command_name(t))) continue;
+            append(word);
+            break;
+        }
+    }
+    return commands;
+}
+
 bool is_destructive_shell_command(const std::string& cmd) {
     const std::string trimmed = trim_ws(join_shell_words(cmd));
     if (trimmed.empty()) return false;

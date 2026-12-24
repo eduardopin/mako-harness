@@ -21,7 +21,7 @@ std::string to_lower_copy(const std::string& s) {
 }
 
 // Default paid API pricing ($ per 1M input / output tokens) by model family/name.
-std::pair<double, double> default_api_pricing_per_m(const std::string& model_name) {
+std::pair<double, double> default_api_pricing_per_m(const std::string& model_name, bool catalog_only = false) {
     const std::string m = to_lower_copy(model_name);
     if (m.find("opus") != std::string::npos)          return {15.00, 75.00};
     if (m.find("sonnet") != std::string::npos)        return {3.00, 15.00};
@@ -37,6 +37,7 @@ std::pair<double, double> default_api_pricing_per_m(const std::string& model_nam
     if (m.find("deepseek-r1") != std::string::npos)   return {0.55, 2.19};
     if (m.find("deepseek") != std::string::npos)      return {0.27, 1.10};
     if (m.find("qwen") != std::string::npos)          return {0.30, 1.20};
+    if (catalog_only) return {0.0, 0.0};
     return {1.00, 4.00};
 }
 
@@ -129,9 +130,10 @@ double CockpitEngine::estimate_turn_cost_usd(const std::string& model_name,
                                              uint32_t cached_tokens,
                                              uint32_t completion_tokens,
                                              double override_in_per_m,
-                                             double override_out_per_m) {
+                                             double override_out_per_m,
+                                             bool catalog_only) {
     const ModelSpec spec = lookup_model_spec(model_name);
-    const auto [def_in, def_out] = default_api_pricing_per_m(model_name);
+    const auto [def_in, def_out] = default_api_pricing_per_m(model_name, catalog_only);
     const double in_m  = (override_in_per_m > 0.0) ? override_in_per_m : def_in;
     const double out_m = (override_out_per_m > 0.0) ? override_out_per_m : def_out;
 

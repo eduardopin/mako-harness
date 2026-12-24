@@ -206,7 +206,7 @@ std::string shell_command_of(const ToolCall& call) {
     return {};
 }
 
-enum class CallEffect { Inspect, Neutral, Progress };
+enum class CallEffect { Inspect, Neutral, Poll, Progress };
 
 CallEffect effect_of(const ToolCall& call) {
     static constexpr const char* kInspect[] = {
@@ -216,13 +216,33 @@ CallEffect effect_of(const ToolCall& call) {
                                              "lsp_diagnostics"};
     if (one_of(call.name, kInspect)) return CallEffect::Inspect;
     if (one_of(call.name, kNeutral)) return CallEffect::Neutral;
-    if (call.name == "run_command" && is_inspection_shell_command(shell_command_of(call))) {
-        return CallEffect::Inspect;
+    if (call.name == "run_command") {
+        const auto cmd = shell_command_of(call);
+        if (is_poll_shell_command(cmd)) return CallEffect::Poll;
+        if (is_inspection_shell_command(cmd)) return CallEffect::Inspect;
     }
     return CallEffect::Progress;
 }
 
 } // namespace
+
+bool is_poll_shell_command(std::string_view cmd) {
+    std::vector<Words> stages;
+    if (!split_stages(cmd, stages)) return false;
+    bool poll = false;
+    for (const auto& w : stages) {
+        const auto prog = basename_of(w.front());
+        if ((prog == "sleep" && w.size() > 1) || prog == "wait" ||
+            (prog == "gh" && w.size() >= 3 && w[1] == "run" && w[2] == "watch") ||
+            (prog == "kubectl" && w.size() >= 3 && w[1] == "rollout" && w[2] == "status") ||
+            (prog == "docker" && w.size() >= 2 && w[1] == "wait")) {
+            poll = true;
+        } else if (!stage_inspects(w)) {
+            return false;
+        }
+    }
+    return poll;
+}
 
 bool is_inspection_shell_command(std::string_view cmd) {
     std::vector<Words> stages;
@@ -255,12 +275,14 @@ std::string shell_command_template(std::string_view cmd) {
 
 LoopGuard::RoundVerdict LoopGuard::observe_round(const std::vector<ToolCall>& calls) {
     bool progressed = false;
+    bool polling = false;
     bool inspected  = false;
     bool comparable = !calls.empty();
     std::vector<std::string> templates;
     for (const auto& c : calls) {
         const CallEffect e = effect_of(c);
         progressed |= (e == CallEffect::Progress);
+        polling |= (e == CallEffect::Poll);
         inspected  |= (e == CallEffect::Inspect);
         comparable &= (e == CallEffect::Inspect || c.name == "run_command" ||
                        (e == CallEffect::Neutral && c.name != "update_steps"));
@@ -271,6 +293,7 @@ LoopGuard::RoundVerdict LoopGuard::observe_round(const std::vector<ToolCall>& ca
 
     // Compare complete, ordered batches so parallel reads count as one round.
     round_results_.clear();
+    if (polling) comparable = false;
     results_pending_ = comparable ? calls.size() : 0;
     if (!comparable) {
         identical_rounds_ = 0;
@@ -278,6 +301,16 @@ LoopGuard::RoundVerdict LoopGuard::observe_round(const std::vector<ToolCall>& ca
     }
 
     RoundVerdict v;
+    if (!polling || progressed) poll_rounds_ = 0;
+    if (polling && !progressed) {
+        // The batch at the cap still runs. Only the following round loses tools.
+        if (++poll_rounds_ >= kMaxPollRounds) {
+            v.force_wrapup = true;
+            v.warning = "[MAKO:LOOP_GUARD] Limite de " + std::to_string(kMaxPollRounds) +
+                        " rodadas de espera atingido. Resuma o ultimo estado observado.";
+        }
+        return v;
+    }
     if (progressed) {
         last_template_.clear();
         consecutive_same_template_   = 0;
@@ -318,6 +351,20 @@ std::string LoopGuard::observe_result(const ToolCall& call, const std::string& o
     Json args;
     const std::string canonical =
         Json::try_parse(call.arguments_json, args) ? args.dump() : call.arguments_json;
+    const auto effect = effect_of(call);
+    const std::string key = call.name + '\n' + canonical;
+    if (exit_code != 0) {
+        if (key != last_failure_) {
+            last_failure_ = key;
+            failure_strikes_ = 0;
+        }
+        ++failure_strikes_;
+    } else if (effect == CallEffect::Progress || key == last_failure_) {
+        // A failed build is not progress. A successful edit invalidates the old failure.
+        last_failure_.clear();
+        failure_strikes_ = 0;
+    }
+    if (effect == CallEffect::Poll && exit_code == 0) return {};
     const std::string sig = call.name + '\n' + Sha256::hash_hex(canonical, 32) + '\n' +
                             std::to_string(exit_code) + '\n' + Sha256::hash_hex(output, 32);
 
@@ -332,8 +379,13 @@ std::string LoopGuard::observe_result(const ToolCall& call, const std::string& o
     const auto it          = seen_results_.find(sig);
     const uint32_t strikes = (it == seen_results_.end() ? 0u : it->second) + 1u;
     // State may have changed, so earlier reads are fresh again; only the call itself stays comparable.
-    if (effect_of(call) == CallEffect::Progress) seen_results_.clear();
+    if (effect == CallEffect::Progress) seen_results_.clear();
     seen_results_[sig] = strikes;
+    if (exit_code != 0 && failure_strikes_ >= 2) {
+        return "[MAKO:LOOP_GUARD] " + call.name + " com os mesmos argumentos falhou " +
+               std::to_string(failure_strikes_) + " vezes consecutivas. NAO repita a chamada. "
+               "Edite o codigo (edit_file / write_file) ou mude de abordagem.";
+    }
     if (strikes < kNoopStrikes) return {};
 
     return "[MAKO:LOOP_GUARD] Chamada identica repetida (" + std::to_string(strikes) + "x): " + call.name +

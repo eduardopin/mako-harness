@@ -1143,9 +1143,9 @@ SandboxedProbeResult run_sandboxed_child_impl(const KernelSandboxConfig& cfg,
         if (o_idx >= 0 && (pfds[o_idx].revents & (POLLIN | POLLHUP | POLLERR))) {
             ssize_t n = ::read(ofd, buf, sizeof(buf));
             if (n > 0) {
-                if (res.stdout_output.size() < 2 * 1024 * 1024) {
-                    res.stdout_output.append(buf, static_cast<size_t>(n));
-                }
+                // Keep draining the pipe even when the capture limit is reached.
+                const size_t room = cfg.output_limit - res.stdout_output.size();
+                res.stdout_output.append(buf, std::min(room, static_cast<size_t>(n)));
             } else if (n == 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
                 ::close(ofd);
                 ofd = -1;

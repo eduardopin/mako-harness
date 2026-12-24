@@ -68,8 +68,9 @@ jobs:
         shell: bash
         run: |
           suites=(test_b1_core test_b3_runtime test_f3a_supervisor_suite2
-                  test_f3b_security_sandbox test_p0_disk_tools)
-          cmake --build build -j2 --target "${suites[@]}"
+                  test_f3b_security_sandbox test_p0_disk_tools
+                  test_v45_wave1 test_v45_wave2 test_v45_wave3)
+          cmake --build build -j2 --target mako mako-daemon "${suites[@]}"
           for suite in "${suites[@]}"; do
-            "./build/$suite"
+            (cd build && "./$suite")
           done

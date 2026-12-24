@@ -6,6 +6,7 @@
 // a script file or an obfuscated program can still do anything the sandbox allows.
 
 #include <string>
+#include <vector>
 
 namespace wh {
 
@@ -15,5 +16,8 @@ bool is_destructive_shell_command(const std::string& cmd);
 
 // True only for commands known to just read. Never true for a destructive command.
 bool is_readonly_shell_command(const std::string& cmd);
+
+// Additional spellings for restrictive policy matching. Never execute the returned text.
+std::vector<std::string> normalized_shell_commands(const std::string& cmd);
 
 } // namespace wh

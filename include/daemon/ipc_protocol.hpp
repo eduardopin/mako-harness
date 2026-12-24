@@ -3,6 +3,7 @@
 // Built on wh::Json with zero external dependencies (C++20).
 
 #include "harness/json.hpp"
+#include "daemon/daemon_rss.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -139,7 +140,8 @@ wh::Json make_status_res(uint64_t id,
                          int64_t uptime_ms,
                          uint32_t clients,
                          uint32_t panes,
-                         uint64_t spaces_rev);
+                         uint64_t spaces_rev,
+                         const DaemonRssSample& rss = {});
 
 wh::Json make_detach(uint64_t id);
 wh::Json make_shutdown(uint64_t id);

@@ -384,14 +384,14 @@ void test_fts5_goals_handoffs() {
     CHECK(store.create_goal(g_tok), "create token-budget goal");
 
     GoalSpendResult sp1;
-    bool exc1 = store.record_goal_spend("goal-tok", 600, 0.10, &sp1);
-    CHECK(!exc1 && !sp1.budget_exceeded && sp1.used_tokens == 600,
-          "goal spend within budget returns false (600/1000 tokens)");
+    auto exc1 = store.record_goal_spend("goal-tok", 600, 0.10, &sp1);
+    CHECK(exc1 == GoalSpendOutcome::Ok && !sp1.budget_exceeded && sp1.used_tokens == 600,
+          "goal spend within budget returns Ok (600/1000 tokens)");
 
     GoalSpendResult sp2;
-    bool exc2 = store.record_goal_spend("goal-tok", 450, 0.10, &sp2);
-    CHECK(exc2 && sp2.budget_exceeded && sp2.tokens_exceeded && sp2.used_tokens == 1050,
-          "goal spend exceeding max_tokens returns true (1050/1000 tokens)");
+    auto exc2 = store.record_goal_spend("goal-tok", 450, 0.10, &sp2);
+    CHECK(exc2 == GoalSpendOutcome::BudgetExceeded && sp2.budget_exceeded && sp2.tokens_exceeded && sp2.used_tokens == 1050,
+          "goal spend exceeding max_tokens returns BudgetExceeded (1050/1000 tokens)");
 
     auto g_after = store.get_goal("goal-tok");
     CHECK(g_after.has_value() && g_after->status == "budget_exceeded",
@@ -402,9 +402,9 @@ void test_fts5_goals_handoffs() {
     g_usd.id = "goal-usd"; g_usd.session_id = "sess-beta";
     g_usd.title = "Bounded cost"; g_usd.max_usd = 0.25;
     CHECK(store.create_goal(g_usd), "create USD-budget goal");
-    CHECK(!store.record_goal_spend("goal-usd", 100, 0.20), "USD spend 0.20/0.25 within budget");
+    CHECK(store.record_goal_spend("goal-usd", 100, 0.20) == GoalSpendOutcome::Ok, "USD spend 0.20/0.25 within budget");
     GoalSpendResult sp_usd;
-    CHECK(store.record_goal_spend("goal-usd", 100, 0.10, &sp_usd) && sp_usd.usd_exceeded,
+    CHECK(store.record_goal_spend("goal-usd", 100, 0.10, &sp_usd) == GoalSpendOutcome::BudgetExceeded && sp_usd.usd_exceeded,
           "USD spend 0.30/0.25 triggers usd_exceeded");
 
     // Goals hard budgets: wall-clock budget
@@ -413,7 +413,7 @@ void test_fts5_goals_handoffs() {
     g_wall.title = "Bounded wall time"; g_wall.max_wall_sec = 30; g_wall.started_ms = 1000000;
     CHECK(store.create_goal(g_wall), "create wall-clock goal");
     GoalSpendResult sp_wall;
-    CHECK(store.record_goal_spend("goal-wall", 10, 0.01, &sp_wall, 1031000) && sp_wall.wall_exceeded,
+    CHECK(store.record_goal_spend("goal-wall", 10, 0.01, &sp_wall, 1031000) == GoalSpendOutcome::BudgetExceeded && sp_wall.wall_exceeded,
           "wall clock 31s > 30s triggers wall_exceeded");
 
     // Handoffs index

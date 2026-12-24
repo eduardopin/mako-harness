@@ -58,7 +58,8 @@ ToolResult ToolRegistry::execute(const ToolCall& call,
                                  FileDiff* out_diff,
                                  const ApprovalFn* approval_fn,
                                  std::set<std::string>* session_approved_tools,
-                                 AgentExecutionMode exec_mode) const {
+                                 AgentExecutionMode exec_mode,
+                                 std::chrono::steady_clock::time_point deadline) const {
     ToolResult tr;
     tr.call_id = call.id;
     tr.name = call.name;
@@ -75,12 +76,38 @@ ToolResult ToolRegistry::execute(const ToolCall& call,
         }
     }
 
+    // Hooks may only replace arguments. Keep the original tool identity and call ID.
+    using Clock = std::chrono::steady_clock;
+    auto remaining_ms = [&] {
+        return std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now()).count();
+    };
+    HookOutcome pre;
+    if (hooks) {
+        if (remaining_ms() <= 0) {
+            tr.exit_code = 124;
+            tr.output = "wall_exceeded";
+            return tr;
+        }
+        pre = hooks->run_pre_tool(call.name, args, std::clamp<int64_t>(remaining_ms(), 1, 10000));
+        if (pre.action == HookAction::Block) {
+            tr.exit_code = pre.exit_code ? pre.exit_code : 2;
+            tr.output = "Blocked by pre_tool hook: " + pre.reason;
+            return tr;
+        }
+    }
+    const bool rewritten = !pre.rewritten_args_json.empty();
+    if (rewritten && (!Json::try_parse(pre.rewritten_args_json, args) || !args.is_object())) {
+        tr.exit_code = 2;
+        tr.output = "Invalid pre_tool rewrite";
+        return tr;
+    }
+
     // Extract canonical path & command target with LLM parameter alias resilience.
     std::string target_path;
     std::string cmd_arg;
     if (args.is_object()) {
         if (call.name == "list_files" || call.name == "grep_search") {
-            target_path = pick_nonempty_str_arg(args, {"dir", "path"});
+            target_path = pick_nonempty_str_arg(args, {"dir", "path"}, ".");
         } else if (call.name == "run_command") {
             cmd_arg = pick_nonempty_str_arg(args, {"cmd", "command"});
         } else {
@@ -99,10 +126,17 @@ ToolResult ToolRegistry::execute(const ToolCall& call,
     };
 
     // Hard security boundary: mutating/exec and LSP tools escaping workspace are NEVER bypassable.
-    if ((is_mutating_or_exec || is_lsp_tool) && !target_path.empty() &&
+    if ((rewritten || is_mutating_or_exec || is_lsp_tool) && !target_path.empty() &&
         !SafetyPolicy::is_path_within_workspace(workspace_dir_, target_path)) {
         tr.exit_code = 2;
         tr.output = "Blocked: path escapes workspace: " + target_path;
+        return tr;
+    }
+
+    const auto rule = policy_rules_.evaluate(call.name, target_path, cmd_arg);
+    if (rule == PolicyDecision::Deny || cmd_arg.find('\0') != std::string::npos) {
+        tr.exit_code = 2;
+        tr.output = "Blocked by policy: " + call.name;
         return tr;
     }
 
@@ -112,7 +146,7 @@ ToolResult ToolRegistry::execute(const ToolCall& call,
                                bool allow_session_skip,
                                bool force_prompt = false) -> bool {
         if (!force_prompt && user_approved_this_call) return true;
-        if (!force_prompt && allow_session_skip && is_session_approved()) {
+        if (!force_prompt && !rewritten && rule != PolicyDecision::Ask && allow_session_skip && is_session_approved()) {
             user_approved_this_call = true;
             return true;
         }
@@ -120,7 +154,7 @@ ToolResult ToolRegistry::execute(const ToolCall& call,
         ApprovalRequest req;
         req.tool_name      = call.name;
         req.target         = target_summary;
-        req.arguments_json = call.arguments_json;
+        req.arguments_json = rewritten ? pre.rewritten_args_json : call.arguments_json;
         req.reason         = reason;
         req.mode_label     = mode_label;
         req.tool_call_id   = call.id;
@@ -269,10 +303,7 @@ ToolResult ToolRegistry::execute(const ToolCall& call,
         }
         HookOutcome po = policy->check_tool(policy_tool, target_path);
         if (po.action != HookAction::Allow) {
-            const bool is_hard_path_block =
-                (po.action == HookAction::Block &&
-                 po.reason.find("Path outside allowed workspace") != std::string::npos);
-            if (is_hard_path_block) {
+            if (po.action == HookAction::Block) {
                 tr.exit_code = 2;
                 tr.output = "Blocked: " + po.reason;
                 return tr;
@@ -293,32 +324,32 @@ ToolResult ToolRegistry::execute(const ToolCall& call,
                         return tr;
                     }
                 } else {
-                    tr.exit_code = (po.action == HookAction::Block) ? 2 : 3;
-                    tr.output = (po.action == HookAction::Ask ? "Needs approval: " : "Blocked: ") + po.reason;
+                    tr.exit_code = 3;
+                    tr.output = "Needs approval: " + po.reason;
                     return tr;
                 }
             }
         }
     }
 
-    if (hooks) {
-        HookOutcome pre = hooks->run_pre_tool(call.name, args);
-        if (pre.action != HookAction::Allow) {
-            if ((pre.action == HookAction::Defer || pre.action == HookAction::Ask) && has_approval_fn) {
-                const std::string reason =
-                    pre.reason.empty() ? ("PreToolUse hook requires approval for: " + call.name) : pre.reason;
-                if (!ask_interactive(reason, execution_mode_name(exec_mode), /*allow_session_skip=*/false,
-                                     /*force_prompt=*/true)) {
-                    tr.exit_code = 3;
-                    tr.output = "Denied by user: " + reason;
-                    return tr;
-                }
-            } else {
-                tr.exit_code = pre.exit_code ? pre.exit_code : 2;
-                tr.output = "Blocked by pre_tool hook: " + pre.reason;
-                return tr;
-            }
+    if (rule == PolicyDecision::Ask &&
+        !ask_interactive("Explicit approval required by policy", "POLICY", false)) {
+        tr.exit_code = 3;
+        tr.output = "Denied or missing approval required by policy: " + call.name;
+        return tr;
+    }
+    if (pre.action == HookAction::Defer || pre.action == HookAction::Ask) {
+        const auto reason = pre.reason.empty() ? "PreToolUse hook requires approval for: " + call.name : pre.reason;
+        if (!ask_interactive(reason, execution_mode_name(exec_mode), false, true)) {
+            tr.exit_code = has_approval_fn ? 3 : (pre.exit_code ? pre.exit_code : 2);
+            tr.output = "Blocked by pre_tool hook: " + reason;
+            return tr;
         }
+    }
+    if (remaining_ms() <= 0) {
+        tr.exit_code = 124;
+        tr.output = "wall_exceeded";
+        return tr;
     }
 
     if (call.name == "read_file") {
@@ -484,8 +515,10 @@ ToolResult ToolRegistry::execute(const ToolCall& call,
         const std::string dir = pick_nonempty_str_arg(args, {"dir", "path"}, ".");
         tr = grep_search(pat, dir);
     } else if (call.name == "run_command") {
-        const std::string cmd = pick_nonempty_str_arg(args, {"cmd", "command"});
-        tr = run_command(cmd, static_cast<int>(args.get("timeout_ms").as_int(30000)));
+        auto timeout = args.get("timeout_ms").as_int(30000);
+        if (deadline != Clock::time_point::max())
+            timeout = std::clamp<int64_t>(timeout > 0 ? timeout : 30000, 1, std::max<int64_t>(1, remaining_ms()));
+        tr = run_command(cmd_arg, static_cast<int>(timeout));
     } else if (call.name == "lsp_diagnostics") {
         const std::string fpath = pick_nonempty_str_arg(args, {"path", "file_path", "file"});
         tr.command_hint = "lsp_diagnostics " + fpath;
@@ -665,8 +698,8 @@ ToolResult ToolRegistry::execute(const ToolCall& call,
     }
 
     tr.call_id = call.id;
-    if (hooks) {
-        (void)hooks->run_post_tool(call.name, tr);
+    if (hooks && remaining_ms() > 0) {
+        (void)hooks->run_post_tool(call.name, tr, std::clamp<int64_t>(remaining_ms(), 1, 10000));
     }
     return tr;
 }

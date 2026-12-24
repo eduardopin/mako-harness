@@ -7,6 +7,7 @@
 #include "multimodal.hpp"
 #include "types.hpp"
 
+#include <chrono>
 #include <deque>
 #include <functional>
 #include <string>
@@ -14,6 +15,8 @@
 #include <vector>
 
 namespace wh {
+
+std::optional<double> provider_billed_usd(const Json& usage);
 
 struct CompletionOptions {
     bool        cache_write = true;          // false on auxiliary/smol calls so summaries never evict hot KV prefix
@@ -24,6 +27,12 @@ struct CompletionOptions {
     int         thinking_budget = 0;         // >0 = explicit thinking token budget for WarpGrid
     int         reserve_answer_tokens = 0;   // >0 = reserve completion tokens for final answer/tool calls
     std::string tool_choice;                 // optional OpenAI-compat tool_choice ("auto" | "required")
+
+    // Request-local only. Keep provisional SSE calls separate from the authoritative final batch.
+    std::function<void(size_t, const ToolCall&)> on_tool_call_ready;
+    std::function<void(const std::string&)> on_log;
+    std::function<void(const std::string&)> on_failover;
+    std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::time_point::max();
 
     static CompletionOptions background_no_cache_write(const std::string& slot_hint = "",
                                                        const std::string& cache_key = "") {

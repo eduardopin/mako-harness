@@ -32,6 +32,13 @@ std::filesystem::path resolve_ws_path(const std::string& workspace_dir, const st
     return std::filesystem::path(workspace_dir) / p;
 }
 
+// FIFOs and devices can block a speculative worker indefinitely or consume data.
+std::ifstream open_regular_file(const std::filesystem::path& path, std::ios::openmode mode = std::ios::in) {
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(path, ec)) return {};
+    return std::ifstream(path, mode);
+}
+
 #ifdef _WIN32
 struct WinDirTable {
     std::mutex mu;
@@ -696,6 +703,18 @@ bool ensure_private_artifact_dir_nosymlink(const std::filesystem::path& ws) {
 
 } // namespace
 
+bool create_private_file(const std::filesystem::path& path, const std::string& content,
+                         std::string* err_out) {
+    std::error_code ec;
+    const auto absolute = std::filesystem::absolute(path, ec);
+    if (ec || !absolute.has_filename() || absolute.string().find('\0') != std::string::npos) return false;
+    for (const auto& part : absolute) if (part == "..") return false;
+    ScopedFd dir(open_dir_beneath_no_follow(absolute.root_path(), absolute.relative_path().parent_path(),
+                                             true, err_out, nullptr, 0700));
+    return dir.valid() && atomic_write_at_cas(dir.fd, absolute.filename().string(), content,
+                                               {}, true, err_out, 0600);
+}
+
 bool tools_detail::store_command_artifact(const std::string& workspace_dir, const std::string& sha12,
                                           const std::string& output) {
     const std::filesystem::path ws(workspace_dir.empty() ? "." : workspace_dir);
@@ -720,8 +739,8 @@ ToolResult ToolRegistry::read_file(const std::string& path, int start_line, int 
         return tr;
     }
     std::filesystem::path full = resolve_ws_path(workspace_dir_, path);
-    std::ifstream in(full);
-    if (!in) {
+    auto in = open_regular_file(full);
+    if (!in.is_open()) {
         tr.exit_code = 1;
         tr.output = "Error: cannot open file: " + path;
         return tr;
@@ -770,8 +789,8 @@ ToolResult ToolRegistry::read_file_hashline(const std::string& path, int start_l
         return tr;
     }
     std::filesystem::path full = resolve_ws_path(workspace_dir_, path);
-    std::ifstream in(full, std::ios::binary);
-    if (!in) {
+    auto in = open_regular_file(full, std::ios::binary);
+    if (!in.is_open()) {
         tr.exit_code = 1;
         tr.output = "Error: cannot open file: " + path;
         return tr;

@@ -15,7 +15,25 @@
 
 struct sqlite3;
 
+namespace wh { struct UsageStats; }
+
 namespace wh::storage {
+
+struct CostTotals {
+    double measured_usd = 0.0;
+    double estimated_usd = 0.0;
+    int64_t unknown_cost_tokens = 0; // prompt (includes cached) + completion
+};
+
+struct ModelCost : CostTotals {
+    std::string provider_id;
+    std::string model;
+};
+
+struct CostSummary : CostTotals {
+    std::vector<ModelCost> per_model;
+};
+
 
 struct TurnRecord {
     std::string id;
@@ -67,6 +85,8 @@ struct GoalRecord {
     int64_t     max_wall_sec = 0;
     int64_t     started_ms   = 0;
 };
+
+enum class GoalSpendOutcome { Ok, BudgetExceeded, DbError };
 
 struct GoalSpendResult {
     bool    found           = false;
@@ -166,9 +186,9 @@ public:
     std::optional<GoalRecord> get_goal(const std::string& goal_id) const;
     bool update_goal_status(const std::string& goal_id, const std::string& status);
 
-    // Atomically increments spend and returns true iff any hard budget is exceeded
-    // (tokens, USD, or wall-clock seconds).
-    bool record_goal_spend(const std::string& goal_id,
+    // Atomically check and commit. On rejection the result reports attempted totals,
+    // while stored spend remains unchanged and status becomes budget_exceeded.
+    [[nodiscard]] GoalSpendOutcome record_goal_spend(const std::string& goal_id,
                            int64_t            delta_tokens,
                            double             delta_usd,
                            GoalSpendResult*   out_result      = nullptr,
@@ -183,6 +203,12 @@ public:
 
     std::vector<HandoffRecord>   list_handoffs(const std::string& session_id, int limit = 20) const;
     std::optional<HandoffRecord> latest_handoff(const std::string& session_id = "") const;
+
+    // One record per request so mixed provenance in a multi-round turn is preserved.
+    bool record_turn_cost(const std::string& session_id, const std::string& provider_id,
+                          const std::string& model, const UsageStats& usage, bool local = false,
+                          std::optional<double>* priced_usd = nullptr);
+    CostSummary summarize_costs(const std::string& session_id = "", std::string* out_err = nullptr) const;
 
     static int64_t now_ms();
 

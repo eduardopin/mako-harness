@@ -2,6 +2,7 @@
 // Pure POSIX TCP HTTP/1.1 client with chunked & Content-Length SSE streaming.
 // Zero external dependencies (no libcurl), zero TTY/UI dependencies.
 
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -23,6 +24,26 @@ struct HttpResponse {
 namespace detail {
 
 int64_t steady_now_ms();
+bool is_loopback_host_http(const std::string& host);
+
+// The failover decorator owns the retry budget for both SSE transports.
+// Keep the original absolute deadline even across nested providers.
+class SingleAttemptScope {
+    inline static thread_local const SingleAttemptScope* current_ = nullptr;
+    const SingleAttemptScope* previous_ = current_;
+    int64_t deadline_ms_;
+public:
+    explicit SingleAttemptScope(std::chrono::steady_clock::time_point deadline)
+        : deadline_ms_(limit(std::chrono::duration_cast<std::chrono::milliseconds>(
+              deadline.time_since_epoch()).count())) { current_ = this; }
+    ~SingleAttemptScope() { current_ = previous_; }
+    SingleAttemptScope(const SingleAttemptScope&) = delete;
+    SingleAttemptScope& operator=(const SingleAttemptScope&) = delete;
+    static bool active() { return current_ != nullptr; }
+    static int64_t limit(int64_t deadline_ms) {
+        return active() && current_->deadline_ms_ < deadline_ms ? current_->deadline_ms_ : deadline_ms;
+    }
+};
 
 struct ParsedHttpHeaders {
     int    status_code           = 0;

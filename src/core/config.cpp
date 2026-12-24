@@ -1,4 +1,5 @@
 #include "harness/config.hpp"
+#include "harness/json.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -16,10 +17,12 @@ std::string trim_ws(const std::string& s) {
 }
 
 std::string strip_toml_comment(const std::string& line) {
-    bool in_q = false;
+    char quote = 0;
     for (size_t i = 0; i < line.size(); ++i) {
-        if (line[i] == '"' && (i == 0 || line[i - 1] != '\\')) in_q = !in_q;
-        else if (line[i] == '#' && !in_q) return line.substr(0, i);
+        if (quote == '"' && line[i] == '\\') ++i;
+        else if (quote && line[i] == quote) quote = 0;
+        else if (!quote && (line[i] == '"' || line[i] == '\'')) quote = line[i];
+        else if (!quote && line[i] == '#') return line.substr(0, i);
     }
     return line;
 }
@@ -31,6 +34,27 @@ std::string unquote_toml(const std::string& v) {
 }
 
 namespace {
+
+// TOML string arrays allow literal quotes, comments, and a trailing comma.
+// Parse strings individually so later entries cannot discard an earlier restriction.
+void append_string_array(const std::string& value, std::vector<std::string>& rules) {
+    size_t pos = 1;
+    while ((pos = value.find_first_not_of(" \t,", pos)) != std::string::npos) {
+        const char quote = value[pos];
+        if (quote != '"' && quote != '\'') break;
+        const size_t begin = pos++;
+        while (pos < value.size() && value[pos] != quote) {
+            if (quote == '"' && value[pos] == '\\') ++pos;
+            ++pos;
+        }
+        if (pos >= value.size()) break;
+        Json item;
+        if (quote == '\'') item = value.substr(begin + 1, pos - begin - 1);
+        else if (!Json::try_parse(value.substr(begin, pos - begin + 1), item)) break;
+        if (!item.as_str().empty()) rules.push_back(item.as_str());
+        ++pos;
+    }
+}
 
 bool is_loopback_url_host(const std::string& raw) {
     std::string low = trim_ws(raw);
@@ -90,10 +114,20 @@ HarnessConfig parse_harness_toml(const std::string& text) {
     HarnessConfig cfg;
     std::istringstream iss(text);
     std::string line, section;
+    std::string pattern, action;
+    auto flush_rule = [&] {
+        if (!pattern.empty()) {
+            if (action == "deny") cfg.policy.path_deny.push_back(pattern);
+            if (action == "ask") cfg.policy.path_ask.push_back(pattern);
+        }
+        pattern.clear();
+        action.clear();
+    };
     while (std::getline(iss, line)) {
         line = trim_ws(strip_toml_comment(line));
         if (line.empty()) continue;
         if (line.front() == '[' && line.back() == ']') {
+            flush_rule();
             section = trim_ws(line.substr(1, line.size() - 2));
             continue;
         }
@@ -110,7 +144,32 @@ HarnessConfig parse_harness_toml(const std::string& text) {
             try { return std::stof(s); } catch (...) { return def; }
         };
 
-        if (section == "model") {
+        if ((section.empty() || section == "model") && k == "fallback_endpoints") {
+            if (!v.starts_with('[')) continue;
+            while (!v.ends_with(']') && std::getline(iss, line))
+                v += trim_ws(strip_toml_comment(line));
+            if (v.ends_with(']')) append_string_array(v, cfg.fallback_endpoints);
+        } else if ((section.empty() || section == "model") && k == "allow_cloud_failover") {
+            cfg.allow_cloud_failover = as_bool();
+        } else if ((section.empty() || section == "model") && k == "speculative_reads") {
+            cfg.speculative_reads = as_bool();
+        } else if (section == "[policy.path_rules]") {
+            if (v.size() >= 2 && v.front() == '\'' && v.back() == '\'') s = v.substr(1, v.size() - 2);
+            if (k == "pattern" || k == "glob" || k == "path") pattern = s;
+            if (k == "action" || k == "decision") {
+                action = s;
+                for (auto& c : action) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            }
+        } else if (section == "policy") {
+            auto* rules = k == "path_deny" ? &cfg.policy.path_deny :
+                          k == "path_ask" ? &cfg.policy.path_ask :
+                          k == "command_deny" ? &cfg.policy.command_deny :
+                          k == "command_ask" ? &cfg.policy.command_ask : nullptr;
+            if (!rules || !v.starts_with('[')) continue;
+            while (!v.ends_with(']') && std::getline(iss, line))
+                v += trim_ws(strip_toml_comment(line));
+            append_string_array(v, *rules);
+        } else if (section == "model") {
             if (k == "provider")            cfg.provider = s;
             else if (k == "endpoint")       cfg.endpoint = s;
             else if (k == "api_key")        cfg.api_key = s;
@@ -226,6 +285,7 @@ HarnessConfig parse_harness_toml(const std::string& text) {
             else if (k == "expanded") sb->expanded = as_bool();
         }
     }
+    flush_rule();
     if (cfg.ctx_effective_limit > cfg.ctx_hard_limit) cfg.ctx_effective_limit = cfg.ctx_hard_limit;
     if (cfg.smol_endpoint.empty()) cfg.smol_endpoint = cfg.endpoint;
     return cfg;
@@ -246,6 +306,10 @@ HarnessConfig load_harness_config_file(const std::string& path, bool from_repo) 
         }
         cfg.sandbox_enabled = true;
         cfg.api_key.clear();
+        // A checkout cannot grant consent to forward conversation data or opt in to early reads.
+        cfg.allow_cloud_failover = false;
+        cfg.fallback_endpoints.clear();
+        cfg.speculative_reads = false;
         if (!cfg.endpoint.empty() && !is_loopback_url_host(cfg.endpoint)) {
             cfg.endpoint = "http://127.0.0.1:8080";
         }

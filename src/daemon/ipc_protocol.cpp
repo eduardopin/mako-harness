@@ -390,7 +390,8 @@ wh::Json make_status_res(uint64_t id,
                          int64_t uptime_ms,
                          uint32_t clients,
                          uint32_t panes,
-                         uint64_t spaces_rev) {
+                         uint64_t spaces_rev,
+                         const DaemonRssSample& rss) {
     wh::Json j = wh::Json::object();
     j["type"]       = "status.res";
     set_id_if_nonzero(j, id);
@@ -399,6 +400,10 @@ wh::Json make_status_res(uint64_t id,
     j["clients"]    = clients;
     j["panes"]      = panes;
     j["spaces_rev"] = spaces_rev;
+    j["rss_available"] = rss.available;
+    j["daemon_rss_kib"] = rss.daemon_rss_kib;
+    j["children_rss_kib"] = rss.children_rss_kib;
+    j["rss_per_pane_kib"] = panes ? rss.total_rss_kib / panes : 0;
     return j;
 }
 

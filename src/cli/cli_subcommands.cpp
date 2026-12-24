@@ -46,6 +46,9 @@ void print_help(const char* argv0) {
         "  connect <url> [--name ID] [--api-key KEY]  Connect DGX Spark / vLLM / Ollama / OpenRouter & probe /v1/models\n"
         "  status-wg [--endpoint <url>]     Probe live WarpGrid telemetry (/status) + WarpGridAdvisor JSON\n"
         "  dashboard | dash [options]       Launch zero-dependency WarpGrid + MAKO terminal TUI dashboard\n"
+        "  stats [--json] [--db <path>]     Show measured, estimated and unknown costs\n"
+        "  harness-compare --baseline <toml> --candidate <toml> --prompt <text> [--mock] [--json]\n"
+        "  skill crystallize [--session <id>] --name <slug> [--db <path>] [--out <dir>]\n"
         "  collie-serve [options]           Run headless always-on Collie durable-wire v1 agent server\n\n"
         "Modes:\n"
         "  (default)                        Launch interactive Visual Studio + Herdr Spaces 24-bit TUI\n"
@@ -89,6 +92,9 @@ void print_help(const char* argv0) {
         "Model & Engine:\n"
         "  --config <path>                  Load warp-harness.toml (default: ./warp-harness.toml if present)\n"
         "  --endpoint <url>                 WarpGrid / OpenAI-compatible base URL (default: http://127.0.0.1:8080)\n"
+        "  --fallback-endpoint <url>        Ordered OpenAI-compatible fallback (repeatable, one switch)\n"
+        "  --allow-cloud-failover           Allow local requests to fail over to remote endpoints\n"
+        "  --speculative-reads              Start eligible workspace reads during streaming\n"
         "  --api-key <key>                  Explicit API key override for HTTP provider requests\n"
         "  --model <name>                   Model name (auto-tunes context budget from catalog)\n"
         "  --gguf <path>                    Optional local GGUF file for exact client-side token counting\n"
@@ -1375,19 +1381,6 @@ int run_insights_mode(const CliOptions& opts,
 
 namespace {
 
-std::string resolve_session_db_path(const CliOptions& opts, const std::string& workspace) {
-    if (!opts.db_path.empty()) {
-        return wh::expand_user_path(opts.db_path);
-    }
-    if (const char* xdg = std::getenv("XDG_STATE_HOME"); xdg && *xdg) {
-        return (std::filesystem::path(xdg) / "mako" / "mako.db").string();
-    }
-    if (const char* home = std::getenv("HOME"); home && *home) {
-        return (std::filesystem::path(home) / ".local" / "state" / "mako" / "mako.db").string();
-    }
-    return (std::filesystem::path(workspace.empty() ? "." : workspace) / ".mako" / "mako.db").string();
-}
-
 std::string canonical_workspace_string(const std::string& workspace) {
     std::error_code ec;
     auto p = std::filesystem::weakly_canonical(
@@ -1442,6 +1435,10 @@ std::string make_new_session_id(const std::string& canon_ws) {
 }
 
 } // namespace
+
+std::string latest_workspace_session(const storage::MakoStore& store) {
+    return find_latest_session_id_for_workspace(store, canonical_workspace_string("."));
+}
 
 int run_headless_prompt_mode(const CliOptions& opts,
                              const wh::HarnessConfig& cfg,
@@ -1589,6 +1586,8 @@ int run_headless_prompt_mode(const CliOptions& opts,
         std::fprintf(stderr, "%s\n", l.c_str());
     };
     auto res = eng.run_turn(opts.prompt, cb, /*max_tool_rounds=*/-1, /*preview_edits=*/false);
+    if (session_store.is_open())
+        record_headless_costs(session_store, active_session_id, pcfg, opts.mock_mode, res.round_usage);
     std::fprintf(stderr, "[mako] stop_reason=%s\n", wh::turn_stop_reason_name(res.stop_reason));
     if (!ended_with_newline) {
         std::fputc('\n', stdout);

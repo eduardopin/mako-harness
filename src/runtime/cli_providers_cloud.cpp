@@ -275,7 +275,7 @@ bool execute_native_sse_request(
         return http_post_sse_headers(url, json_body, headers, on_event, err_out, timeout_ms);
     }
 
-    constexpr int kMaxRetries = 3; // 4 total attempts
+    const int kMaxRetries = detail::SingleAttemptScope::active() ? 0 : 3;
 
     if (should_use_native_tls_pool(profile, url)) {
         for (int attempt = 0; attempt <= kMaxRetries; ++attempt) {
@@ -334,7 +334,13 @@ bool execute_native_sse_request(
         ScopedTempHeaderFile hdr_file;
         const int64_t inactivity_ms = (timeout_ms > 0 ? timeout_ms : 120000);
         const int stall_timeout_s   = static_cast<int>(std::max<int64_t>(1, inactivity_ms / 1000));
-        const int64_t total_cap_ms  = std::max<int64_t>(1800000, inactivity_ms * 15);
+        const auto now = detail::steady_now_ms();
+        const int64_t total_cap_ms = detail::SingleAttemptScope::limit(
+            now + std::max<int64_t>(1800000, inactivity_ms * 15)) - now;
+        if (total_cap_ms <= 0) {
+            err_out = "wall_exceeded";
+            return false;
+        }
         const int max_time_s        = static_cast<int>(std::max<int64_t>(1800, total_cap_ms / 1000));
         std::vector<std::string> args = {
             "-q", "-sS", "-N",

@@ -128,6 +128,8 @@ private:
     int                                signal_fd_        = -1;
     int64_t                            start_epoch_ms_   = 0;
     int64_t                            start_mono_ms_    = 0;
+    int64_t                            next_rss_ms_      = 0;
+    DaemonRssSample                    rss_;
     std::atomic<bool>                  stop_requested_{false};
 
     wh::SpaceManager                   spaces_;

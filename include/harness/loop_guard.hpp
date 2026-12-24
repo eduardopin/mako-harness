@@ -18,6 +18,7 @@ namespace wh {
 // True when every stage of `cmd` only inspects state (cat, grep, sed -n, git diff, find... and pipes
 // or chains of them). Any file redirection, command substitution or unknown program returns false.
 bool is_inspection_shell_command(std::string_view cmd);
+bool is_poll_shell_command(std::string_view cmd);
 
 // Structural shape of a command: quoted strings become <STR> and standalone numbers <NUM>, so
 // `grep -c "a" f.js` and `grep -c "b" f.js` share one template.
@@ -31,6 +32,9 @@ public:
     static constexpr uint32_t kTemplateForceStrikes  = 10;
     static constexpr uint32_t kReadonlyWarnRounds    = 12;
     static constexpr uint32_t kReadonlyForceRounds   = 16;
+
+    static constexpr uint32_t kFailedCommandBlockStrikes = 3;
+    static constexpr uint32_t kMaxPollRounds = 12;
 
     struct RoundVerdict {
         std::string warning;              // non-empty => append to the round's last tool output
@@ -46,10 +50,15 @@ public:
     std::string observe_result(const ToolCall& call, const std::string& output, int exit_code);
     bool identical_wrapup() const { return identical_rounds_ >= kIdenticalForceStrikes; }
 
+    bool repeated_failure_wrapup() const { return failure_strikes_ >= kFailedCommandBlockStrikes; }
+
     uint32_t consecutive_same_template() const { return consecutive_same_template_; }
     uint32_t consecutive_readonly_rounds() const { return consecutive_readonly_rounds_; }
 
 private:
+    std::string last_failure_;
+    uint32_t failure_strikes_ = 0;
+    uint32_t poll_rounds_ = 0;
     std::string                     last_template_;
     uint32_t                        consecutive_same_template_   = 0;
     uint32_t                        consecutive_readonly_rounds_ = 0;

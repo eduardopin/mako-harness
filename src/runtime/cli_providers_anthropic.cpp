@@ -204,6 +204,7 @@ bool AnthropicNativeProvider::stream_chat_with_options(
     };
 
     AnthropicCacheUsage acc{};
+    std::optional<double> billed_usd;
     bool saw_usage = false;
     bool emitted_usage = false;
     bool emitted_done = false;
@@ -212,6 +213,10 @@ bool AnthropicNativeProvider::stream_chat_with_options(
 
     auto update_usage_from_obj = [&](const Json& u) {
         if (!u.is_object()) return;
+        if (auto amount = provider_billed_usd(u)) {
+            billed_usd = amount;
+            saw_usage = true;
+        }
         if (u.has("input_tokens")) {
             acc.input_tokens = clamp_u32_cloud(u.get("input_tokens").as_int(0));
             saw_usage = true;
@@ -232,6 +237,7 @@ bool AnthropicNativeProvider::stream_chat_with_options(
 
     auto to_usage_stats = [&]() -> UsageStats {
         UsageStats u;
+        u.billed_usd = billed_usd;
         u.prompt_tokens     = acc.input_tokens + acc.cache_creation_input_tokens + acc.cache_read_input_tokens;
         u.cached_tokens     = acc.cache_read_input_tokens;
         u.completion_tokens = acc.output_tokens;

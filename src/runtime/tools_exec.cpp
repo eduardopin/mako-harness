@@ -1,4 +1,5 @@
 #include "tools_internal.hpp"
+#include "harness/diagnostics.hpp"
 #include "harness/platform.hpp"
 #include "harness/sandbox_otel.hpp"
 #include "harness/sha256.hpp"
@@ -189,10 +190,12 @@ ToolResult ToolRegistry::run_command(const std::string& cmd, int timeout_ms) con
     if (line_count > 80) {
         const std::string sha12 = Sha256::hash_hex(tr.output, 12);
         if (tools_detail::store_command_artifact(workspace_dir_, sha12, tr.output)) {
+            const auto block = tr.exit_code != 0
+                ? format_error_diagnostics_block(extract_error_diagnostics(tr.output)) : std::string{};
             auto lc = compress_log_for_ingestion(
                 tr.output, sha12, ".mako/artifacts/" + sha12 + ".txt", 80);
             if (lc.compressed) {
-                tr.output      = std::move(lc.text);
+                tr.output      = block + lc.text;
                 tr.artifact_id = sha12;
                 tr.pruned      = true;
             }

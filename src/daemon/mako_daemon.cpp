@@ -386,6 +386,7 @@ bool MakoDaemon::start(std::string* out_err) {
 
     start_epoch_ms_ = now_epoch_ms();
     start_mono_ms_  = now_mono_ms();
+    next_rss_ms_ = 0;
     stop_requested_.store(false, std::memory_order_release);
     started_ = true;
     return true;
@@ -978,13 +979,23 @@ void MakoDaemon::handle_client_message(ClientConn& c, const wh::Json& msg) {
     }
 
     if (type == "status.get") {
+        const auto now = now_mono_ms();
+        if (now >= next_rss_ms_) {
+            std::vector<pid_t> children;
+            for (const auto& [pane_id, space] : pane_to_space_) {
+                const auto* pane = pty_.find_by_pane(pane_id);
+                if (pane && pane->alive) children.push_back(pane->child_pid);
+            }
+            rss_ = sample_daemon_rss(::getpid(), children);
+            next_rss_ms_ = now + 1000;
+        }
         wh::Json res = make_status_res(
             req_id,
             static_cast<int>(::getpid()),
             uptime_ms(),
             static_cast<uint32_t>(clients_.size()),
             static_cast<uint32_t>(pty_.total_count()),
-            spaces_.revision());
+            spaces_.revision(), rss_);
         (void)queue_client_frame(c, encode_frame(res));
         return;
     }

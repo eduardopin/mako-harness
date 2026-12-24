@@ -908,10 +908,10 @@ LayerEvaluation SupervisorFunnel::eval_l2(const SupervisorTurnEvent& ev, Feature
     std::string repeat_sig_hex;
 
     for (const auto& tc : ev.tool_calls) {
-        if (tc.is_write) {
-            turn_had_write = true;
-            turn_had_pass_test = false;
-        }
+        if (tc.is_write) { turn_had_write = true; turn_had_pass_test = false; }
+        // LoopGuard bounds successful watches separately.
+        if (tc.has_exit_code && tc.exit_code == 0 && is_shell_tool_name(tc.tool_name) &&
+            wh::is_poll_shell_command(shell_command_of(tc))) continue;
         const bool is_readonly = is_readonly_tool_call(tc);
         if (is_readonly) turn_had_read = true;
         if (tc.is_test) {

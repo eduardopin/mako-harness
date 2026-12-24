@@ -8,6 +8,7 @@
 #include <chrono>
 #include <csignal>
 #include <cstdlib>
+#include <cstdio>
 #include <cstring>
 #include <fcntl.h>
 #include <filesystem>
@@ -583,7 +584,7 @@ bool parse_hook_json_response(const std::string& trimmed, Json& out) {
     return false;
 }
 
-HookOutcome parse_hook_exec_result(const detail::ExecResult& exec_res) {
+HookOutcome parse_hook_exec_result(const detail::ExecResult& exec_res, const Json& payload) {
     if (!exec_res.spawn_error.empty()) {
         return {HookAction::Block, "Hook spawn error: " + exec_res.spawn_error, 127};
     }
@@ -607,8 +608,20 @@ HookOutcome parse_hook_exec_result(const detail::ExecResult& exec_res) {
         if (parsed.get("ask_id").is_string()) {
             ask_id = trim_hook_str(parsed.get("ask_id").as_str());
         }
+    } else if (payload.get("event").as_str() == "pre_tool" &&
+               (trimmed.starts_with('{') || trimmed.find("\"decision\"") != std::string::npos)) {
+        return {HookAction::Block, "Malformed pre_tool JSON response", 2};
     }
 
+    if (decision_str == "rewrite") {
+        if (exec_res.exit_code || payload.get("event").as_str() != "pre_tool" ||
+            !parsed.get("arguments").is_object() ||
+            (parsed.has("tool") && parsed.get("tool").as_str() != payload.get("tool").as_str()))
+            return {HookAction::Block, "Invalid pre_tool rewrite", 2};
+        HookOutcome out{HookAction::Rewrite};
+        out.rewritten_args_json = parsed.get("arguments").dump();
+        return out;
+    }
     if (decision_str == "defer") {
         HookOutcome out;
         out.action    = HookDecision::Defer;
@@ -1124,7 +1137,7 @@ HookOutcome HookRunner::run_command_hook_argv(const std::vector<std::string>& ar
     if (argv.empty()) return {HookAction::Allow, "", 0};
     std::string payload_str = payload.dump() + "\n";
     auto exec_res = detail::run_process_with_stdin(argv, payload_str, timeout_ms, cwd);
-    return parse_hook_exec_result(exec_res);
+    return parse_hook_exec_result(exec_res, payload);
 }
 
 HookOutcome HookRunner::run_hook_definition(const HookDefinition& def,
@@ -1282,34 +1295,45 @@ HookOutcome HookRunner::run_hook_definition(const HookDefinition& def,
 }
 
 HookOutcome HookRunner::run_pre_tool(const std::string& tool_name, const Json& arguments, int timeout_ms) const {
-    if (inproc_hooks_.empty() && pre_tool_cmd_.empty()) {
-        return {HookAction::Allow, "", 0};
-    }
-
-    // Fast path when only in-process hooks are registered: pass arguments directly
-    // without allocating an outer payload wrapper unless needed, or keep minimal Json.
-    if (!inproc_hooks_.empty()) {
-        HookOutcome inproc = run_inproc_hooks("pre_tool", tool_name, arguments);
-        if (inproc.action != HookDecision::Allow) {
-            return inproc;
+    HookOutcome result;
+    Json replacement;
+    auto effective = [&]() -> const Json& { return replacement.is_object() ? replacement : arguments; };
+    // Only Allow and Rewrite advance the chain. Ask/Defer retain the effective arguments.
+    auto accept = [&](HookOutcome out) {
+        if (out.action == HookAction::Block) { result = std::move(out); return false; }
+        if (out.action == HookAction::Rewrite) {
+            if (replacement.is_object() || !Json::try_parse(out.rewritten_args_json, replacement) ||
+                !replacement.is_object()) {
+                result = {HookAction::Block, "Invalid or repeated pre_tool rewrite", 2};
+                return false;
+            }
+            result.action = HookAction::Rewrite;
+            result.rewritten_args_json = replacement.dump();
+            // Fingerprints only: even innocuous keys can contain credentials or file contents.
+            std::fprintf(stderr, "[hook-rewrite] tool=%s original=sha256:%s effective=sha256:%s\n",
+                         tool_name.c_str(), Sha256::hash_hex(arguments.dump(), 16).c_str(),
+                         Sha256::hash_hex(result.rewritten_args_json, 16).c_str());
+        } else if (out.action == HookAction::Ask || out.action == HookAction::Defer) {
+            if (out.is_deferred() && out.ask_id.empty()) out.ask_id = generate_defer_ask_id();
+            out.rewritten_args_json = std::move(result.rewritten_args_json);
+            result = std::move(out);
+            return false;
         }
+        return true;
+    };
+    for (const auto& entry : inproc_hooks_) {
+        if (entry.event != "pre_tool" && entry.event != "*") continue;
+        if (!accept(entry.fn("pre_tool", tool_name, effective()))) return result;
     }
-
-    if (pre_tool_cmd_.empty()) {
-        return {HookAction::Allow, "", 0};
+    if (!pre_tool_cmd_.empty()) {
+        Json payload = Json::object();
+        payload["event"] = "pre_tool";
+        payload["tool"] = tool_name;
+        payload["arguments"] = effective();
+        HookDefinition def{"pre_tool", pre_tool_cmd_, {}, pre_tool_origin_, cwd_, {}};
+        accept(run_hook_definition(def, payload, timeout_ms));
     }
-
-    Json payload = Json::object();
-    payload["event"] = "pre_tool";
-    payload["tool"] = tool_name;
-    payload["arguments"] = arguments;
-
-    HookDefinition def;
-    def.event         = "pre_tool";
-    def.command       = pre_tool_cmd_;
-    def.origin        = pre_tool_origin_;
-    def.workspace_dir = cwd_;
-    return run_hook_definition(def, payload, timeout_ms);
+    return result;
 }
 
 HookOutcome HookRunner::run_post_tool(const std::string& tool_name, const ToolResult& result, int timeout_ms) const {

@@ -1,4 +1,8 @@
 #include "storage/mako_store.hpp"
+#include "harness/cockpit.hpp"
+
+#include <cmath>
+#include <string_view>
 
 #include "../../third_party/sqlite/sqlite3.h"
 
@@ -110,6 +114,22 @@ CREATE TRIGGER IF NOT EXISTS turns_fts_au AFTER UPDATE OF content, session_id, i
     VALUES (new.rowid, new.content, new.session_id, new.id);
 END;
 
+CREATE TABLE IF NOT EXISTS turn_costs (
+    id INTEGER PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    provider_id TEXT NOT NULL,
+    model TEXT NOT NULL,
+    prompt_tokens INTEGER NOT NULL CHECK(prompt_tokens >= 0),
+    cached_tokens INTEGER NOT NULL CHECK(cached_tokens BETWEEN 0 AND prompt_tokens),
+    completion_tokens INTEGER NOT NULL CHECK(completion_tokens >= 0),
+    cost_usd REAL NOT NULL CHECK(cost_usd >= 0),
+    cost_kind TEXT NOT NULL CHECK(cost_kind IN ('measured','estimated','unknown')),
+    created_ms INTEGER NOT NULL,
+    CHECK(cost_kind <> 'unknown' OR cost_usd = 0),
+    CHECK(cost_kind <> 'estimated' OR cost_usd > 0)
+);
+CREATE INDEX IF NOT EXISTS idx_turn_costs_session ON turn_costs(session_id);
+
 CREATE TABLE IF NOT EXISTS goals (
     id           TEXT PRIMARY KEY,
     session_id   TEXT NOT NULL,
@@ -142,6 +162,83 @@ CREATE INDEX IF NOT EXISTS idx_handoffs_session
 )SQL";
 
 } // namespace
+
+bool MakoStore::record_turn_cost(const std::string& session_id, const std::string& provider_id,
+                                 const std::string& model, const UsageStats& u, bool local,
+                                 std::optional<double>* priced_usd) {
+    if (priced_usd) priced_usd->reset();
+    if (session_id.empty()) return false;
+    const uint32_t cached = std::min(u.cached_tokens, u.prompt_tokens);
+    double usd = 0.0;
+    const char* kind = "unknown";
+    if (u.billed_usd) {
+        if (!std::isfinite(*u.billed_usd) || *u.billed_usd < 0) return false;
+        usd = *u.billed_usd;
+        kind = "measured";
+    } else if (u.measured && !local && provider_id != "local" && provider_id != "mock" &&
+               provider_id != "warpgrid" && provider_id != "ollama") {
+        // Never use the cockpit's generic fallback for an unpriced model.
+        usd = CockpitEngine::estimate_turn_cost_usd(model, u.prompt_tokens, cached,
+                                                   u.completion_tokens, 0, 0, true);
+        if (usd > 0) kind = "estimated";
+    }
+
+    std::lock_guard<std::mutex> lock(mu_);
+    StmtGuard s;
+    const char* sql = "INSERT INTO turn_costs(session_id,provider_id,model,prompt_tokens,cached_tokens,"
+                      "completion_tokens,cost_usd,cost_kind,created_ms) VALUES(?,?,?,?,?,?,?,?,?)";
+    if (!db_ || sqlite3_prepare_v2(db_, sql, -1, &s.stmt, nullptr) != SQLITE_OK) return false;
+    sqlite3_bind_text(s.stmt, 1, session_id.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(s.stmt, 2, provider_id.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(s.stmt, 3, model.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_int64(s.stmt, 4, u.prompt_tokens);
+    sqlite3_bind_int64(s.stmt, 5, cached);
+    sqlite3_bind_int64(s.stmt, 6, u.completion_tokens);
+    sqlite3_bind_double(s.stmt, 7, usd);
+    sqlite3_bind_text(s.stmt, 8, kind, -1, SQLITE_STATIC);
+    sqlite3_bind_int64(s.stmt, 9, now_ms());
+    if (sqlite3_step(s.stmt) != SQLITE_DONE) return false;
+    if (priced_usd && std::string_view(kind) != "unknown") *priced_usd = usd;
+    return true;
+}
+
+CostSummary MakoStore::summarize_costs(const std::string& session_id, std::string* out_err) const {
+    std::lock_guard<std::mutex> lock(mu_);
+    if (out_err) out_err->clear();
+    CostSummary summary;
+    StmtGuard s;
+    std::string sql = R"SQL(
+        SELECT provider_id, model,
+               SUM(CASE WHEN cost_kind='measured' THEN cost_usd ELSE 0 END),
+               SUM(CASE WHEN cost_kind='estimated' THEN cost_usd ELSE 0 END),
+               SUM(CASE WHEN cost_kind='unknown' THEN prompt_tokens + completion_tokens ELSE 0 END)
+        FROM turn_costs
+    )SQL";
+    if (!session_id.empty()) sql += " WHERE session_id=?";
+    sql += " GROUP BY provider_id, model ORDER BY provider_id, model";
+    if (!db_ || sqlite3_prepare_v2(db_, sql.c_str(), -1, &s.stmt, nullptr) != SQLITE_OK) {
+        if (out_err) *out_err = db_ ? sqlite3_errmsg(db_) : "Store is closed";
+        return {};
+    }
+    if (!session_id.empty()) sqlite3_bind_text(s.stmt, 1, session_id.c_str(), -1, SQLITE_TRANSIENT);
+    int rc;
+    while ((rc = sqlite3_step(s.stmt)) == SQLITE_ROW) {
+        auto& row = summary.per_model.emplace_back();
+        row.provider_id = col_text(s.stmt, 0);
+        row.model = col_text(s.stmt, 1);
+        row.measured_usd = sqlite3_column_double(s.stmt, 2);
+        row.estimated_usd = sqlite3_column_double(s.stmt, 3);
+        row.unknown_cost_tokens = sqlite3_column_int64(s.stmt, 4);
+        summary.measured_usd += row.measured_usd;
+        summary.estimated_usd += row.estimated_usd;
+        summary.unknown_cost_tokens += row.unknown_cost_tokens;
+    }
+    if (rc != SQLITE_DONE) {
+        if (out_err) *out_err = sqlite3_errmsg(db_);
+        return {};
+    }
+    return summary;
+}
 
 MakoStore::~MakoStore() {
     close();
@@ -868,101 +965,65 @@ bool MakoStore::update_goal_status(const std::string& goal_id, const std::string
     return sqlite3_step(g.stmt) == SQLITE_DONE && sqlite3_changes(db_) > 0;
 }
 
-bool MakoStore::record_goal_spend(const std::string& goal_id,
-                                  int64_t            delta_tokens,
-                                  double             delta_usd,
-                                  GoalSpendResult*   out_result,
-                                  int64_t            now_ms_override) {
+GoalSpendOutcome MakoStore::record_goal_spend(const std::string& goal_id,
+                                              int64_t delta_tokens, double delta_usd,
+                                              GoalSpendResult* out_result, int64_t now_ms_override) {
     std::lock_guard<std::mutex> lock(mu_);
+    if (out_result) *out_result = {};
+    if (!db_ || goal_id.empty() || delta_tokens < 0 || delta_usd < 0 || !std::isfinite(delta_usd) ||
+        !exec_sql_locked("BEGIN IMMEDIATE;")) return GoalSpendOutcome::DbError;
+
+    // Acquire the write lock before reading either the limits or the running totals.
+    // Every early exit (including COMMIT failure) rolls back before releasing mu_.
+    struct Transaction {
+        sqlite3* db;
+        ~Transaction() { if (db) sqlite3_exec(db, "ROLLBACK", nullptr, nullptr, nullptr); }
+    } txn{db_};
     GoalSpendResult res;
-    if (!db_ || goal_id.empty()) {
-        if (out_result) *out_result = res;
-        return false;
-    }
-
-    if (!exec_sql_locked("BEGIN IMMEDIATE;")) {
-        if (out_result) *out_result = res;
-        return false;
-    }
-
-    {
-        StmtGuard upd;
-        static constexpr const char* kUpdSql =
-            "UPDATE goals "
-            "SET used_tokens = used_tokens + ?1, used_usd = used_usd + ?2 "
-            "WHERE id = ?3;";
-        if (sqlite3_prepare_v2(db_, kUpdSql, -1, &upd.stmt, nullptr) != SQLITE_OK) {
-            exec_sql_locked("ROLLBACK;");
-            if (out_result) *out_result = res;
-            return false;
-        }
-        sqlite3_bind_int64(upd.stmt, 1, delta_tokens);
-        sqlite3_bind_double(upd.stmt, 2, delta_usd);
-        sqlite3_bind_text(upd.stmt, 3, goal_id.data(),
-                          static_cast<int>(goal_id.size()), SQLITE_TRANSIENT);
-        if (sqlite3_step(upd.stmt) != SQLITE_DONE || sqlite3_changes(db_) == 0) {
-            exec_sql_locked("ROLLBACK;");
-            if (out_result) *out_result = res;
-            return false;
-        }
-    }
-
-    int64_t max_tokens   = 0;
-    double  max_usd      = 0.0;
-    int64_t max_wall_sec = 0;
-    int64_t started_ms   = 0;
-    std::string status;
-
     {
         StmtGuard sel;
-        static constexpr const char* kSelSql =
-            "SELECT max_tokens, used_tokens, max_usd, used_usd, max_wall_sec, started_ms, status "
-            "FROM goals WHERE id = ?1;";
-        if (sqlite3_prepare_v2(db_, kSelSql, -1, &sel.stmt, nullptr) != SQLITE_OK) {
-            exec_sql_locked("ROLLBACK;");
-            if (out_result) *out_result = res;
-            return false;
-        }
-        sqlite3_bind_text(sel.stmt, 1, goal_id.data(),
-                          static_cast<int>(goal_id.size()), SQLITE_TRANSIENT);
-        if (sqlite3_step(sel.stmt) != SQLITE_ROW) {
-            exec_sql_locked("ROLLBACK;");
-            if (out_result) *out_result = res;
-            return false;
-        }
-        res.found       = true;
-        max_tokens      = sqlite3_column_int64(sel.stmt, 0);
-        res.used_tokens = sqlite3_column_int64(sel.stmt, 1);
-        max_usd         = sqlite3_column_double(sel.stmt, 2);
-        res.used_usd    = sqlite3_column_double(sel.stmt, 3);
-        max_wall_sec    = sqlite3_column_int64(sel.stmt, 4);
-        started_ms      = sqlite3_column_int64(sel.stmt, 5);
-        status          = col_text(sel.stmt, 6);
+        constexpr auto sql = "SELECT max_tokens,used_tokens,max_usd,used_usd,max_wall_sec,started_ms,status "
+                             "FROM goals WHERE id=?1";
+        if (sqlite3_prepare_v2(db_, sql, -1, &sel.stmt, nullptr) != SQLITE_OK ||
+            sqlite3_bind_text(sel.stmt, 1, goal_id.data(), static_cast<int>(goal_id.size()), SQLITE_TRANSIENT) != SQLITE_OK ||
+            sqlite3_step(sel.stmt) != SQLITE_ROW) return GoalSpendOutcome::DbError;
+
+        const auto max_tokens = sqlite3_column_int64(sel.stmt, 0);
+        const auto tokens = sqlite3_column_int64(sel.stmt, 1);
+        const auto max_usd = sqlite3_column_double(sel.stmt, 2);
+        const auto usd = sqlite3_column_double(sel.stmt, 3);
+        const auto wall = sqlite3_column_int64(sel.stmt, 4);
+        const auto started = sqlite3_column_int64(sel.stmt, 5);
+        const auto status = col_text(sel.stmt, 6);
+        if ((status != "active" && status != "budget_exceeded") || started < 0 || tokens < 0 ||
+            usd < 0 || !std::isfinite(usd)) return GoalSpendOutcome::DbError;
+
+        res.found = true;
+        const int64_t current = now_ms_override > 0 ? now_ms_override : now_ms();
+        res.elapsed_sec = std::max<int64_t>(0, current - started) / 1000;
+        const bool overflow = delta_tokens > INT64_MAX - tokens;
+        res.used_tokens = overflow ? INT64_MAX : tokens + delta_tokens;
+        res.used_usd = usd + delta_usd;
+        res.tokens_exceeded = overflow || (max_tokens > 0 && res.used_tokens > max_tokens);
+        res.usd_exceeded = !std::isfinite(res.used_usd) || (max_usd > 0 && res.used_usd > max_usd);
+        res.wall_exceeded = wall > 0 && res.elapsed_sec >= wall;
+        res.budget_exceeded = status == "budget_exceeded" || res.tokens_exceeded ||
+                              res.usd_exceeded || res.wall_exceeded;
     }
 
-    const int64_t current_ms = now_ms_override > 0 ? now_ms_override : now_ms();
-    const int64_t elapsed_ms = std::max<int64_t>(0, current_ms - started_ms);
-    res.elapsed_sec          = elapsed_ms / 1000;
-
-    res.tokens_exceeded = (max_tokens > 0 && res.used_tokens > max_tokens);
-    res.usd_exceeded    = (max_usd > 0.0 && res.used_usd > max_usd + 1e-12);
-    res.wall_exceeded   = (max_wall_sec > 0 && elapsed_ms > max_wall_sec * 1000);
-    res.budget_exceeded = res.tokens_exceeded || res.usd_exceeded || res.wall_exceeded;
-
-    if (res.budget_exceeded && status == "active") {
-        StmtGuard st;
-        static constexpr const char* kStatusSql =
-            "UPDATE goals SET status = 'budget_exceeded' WHERE id = ?1;";
-        if (sqlite3_prepare_v2(db_, kStatusSql, -1, &st.stmt, nullptr) == SQLITE_OK) {
-            sqlite3_bind_text(st.stmt, 1, goal_id.data(),
-                              static_cast<int>(goal_id.size()), SQLITE_TRANSIENT);
-            sqlite3_step(st.stmt);
-        }
-    }
-
-    exec_sql_locked("COMMIT;");
+    StmtGuard upd;
+    const auto sql = res.budget_exceeded
+        ? "UPDATE goals SET status='budget_exceeded' WHERE id=?1"
+        : "UPDATE goals SET used_tokens=?2, used_usd=?3 WHERE id=?1";
+    if (sqlite3_prepare_v2(db_, sql, -1, &upd.stmt, nullptr) != SQLITE_OK ||
+        sqlite3_bind_text(upd.stmt, 1, goal_id.data(), static_cast<int>(goal_id.size()), SQLITE_TRANSIENT) != SQLITE_OK ||
+        (!res.budget_exceeded && (sqlite3_bind_int64(upd.stmt, 2, res.used_tokens) != SQLITE_OK ||
+                                  sqlite3_bind_double(upd.stmt, 3, res.used_usd) != SQLITE_OK)) ||
+        sqlite3_step(upd.stmt) != SQLITE_DONE || sqlite3_changes(db_) != 1 ||
+        !exec_sql_locked("COMMIT;")) return GoalSpendOutcome::DbError;
+    txn.db = nullptr;
     if (out_result) *out_result = res;
-    return res.budget_exceeded;
+    return res.budget_exceeded ? GoalSpendOutcome::BudgetExceeded : GoalSpendOutcome::Ok;
 }
 
 bool MakoStore::record_handoff(const HandoffRecord& handoff,

@@ -121,6 +121,9 @@ TEST_NAMES_CORE := \
 	test_p2_lsp_client
 
 TEST_NAMES_SPECIAL := \
+	test_v45_wave3 \
+	test_v45_wave2 \
+	test_v45_wave1 \
 	test_f1_daemon_detach \
 	test_f2a_storage_shadowgit \
 	test_f2b_warpgrid_vt \
@@ -149,7 +152,7 @@ BENCH_BIN := tests/bench_tui_frame
 
 ALL_DEPS := $(patsubst %.o,%.d,$(CORE_OBJS) $(TUI_OBJS) $(RUNTIME_OBJS) $(CLI_OBJS) $(DAEMON_LIB_OBJS) $(DAEMON_MAIN_OBJ) $(STORAGE_CPP_OBJS) $(WARPGRID_OBJS) $(VTERM_CPP_OBJS) $(SUPERVISOR_OBJS) $(WATCHDOG_LIB_OBJS) $(WATCHDOG_MAIN_OBJ) $(ECOSYSTEM_OBJS) $(DASH_OBJ) $(TEST_OBJS))
 
-.PHONY: all libs test test-all test-f1 test-w3 test-w4 test-w5 test-w6 test-w7 bench-tui clean \
+.PHONY: all libs test test-all test-v45-wave1 test-v45-wave2 test-v45-wave3 test-f1 test-w3 test-w4 test-w5 test-w6 test-w7 bench-tui clean \
         test-b1 test-b2 test-b3 test-b4 test-w1 test-w2 test-w3-collie \
         test-p1 test-p2 test-p3 test-u1 test-u2 test-r1 test-r2 test-r3 \
         test-m1 test-a1 test-v28 test-v29 test-v30 test-v31 test-e2e test-f1-daemon \
@@ -261,6 +264,15 @@ tests/test_f2b_warpgrid_vt: $(OBJ_DIR)/tests/test_f2b_warpgrid_vt.o $(LIB_WARPGR
 
 tests/test_f3a_supervisor_suite2: $(OBJ_DIR)/tests/test_f3a_supervisor_suite2.o $(LIB_SUPERVISOR) $(LIB_WARPGRID) $(LIB_CORE)
 	$(CXX) $(CXXFLAGS) $< -Wl,--start-group $(LIB_SUPERVISOR) $(LIB_WARPGRID) $(LIB_CORE) -Wl,--end-group -o $@ $(LDFLAGS)
+
+tests/test_v45_wave3: $(OBJ_DIR)/tests/test_v45_wave3.o $(RUNTIME_LIBS) $(LIB_STORAGE) $(LIB_CORE) | $(TARGET)
+	$(CXX) $(CXXFLAGS) $< -Wl,--start-group $(RUNTIME_LIBS) $(LIB_STORAGE) $(LIB_CORE) -Wl,--end-group -o $@ $(LDFLAGS)
+
+tests/test_v45_wave2: $(OBJ_DIR)/tests/test_v45_wave2.o $(RUNTIME_LIBS) $(LIB_STORAGE) $(LIB_CORE) | $(TARGET)
+	$(CXX) $(CXXFLAGS) $< -Wl,--start-group $(RUNTIME_LIBS) $(LIB_STORAGE) $(LIB_CORE) -Wl,--end-group -o $@ $(LDFLAGS)
+
+tests/test_v45_wave1: $(OBJ_DIR)/tests/test_v45_wave1.o $(LIB_ECOSYSTEM) $(LIB_DAEMON) $(LIB_VTERM) $(LIB_TUI) $(LIB_STORAGE) $(RUNTIME_LIBS) $(LIB_CORE) | $(TARGET) $(DAEMON_TARGET)
+	$(CXX) $(CXXFLAGS) $< $(LIB_ECOSYSTEM) $(DAEMON_LIBS_GROUP) -o $@ $(LDFLAGS)
 
 tests/test_f1_daemon_detach: $(OBJ_DIR)/tests/test_f1_daemon_detach.o $(LIB_DAEMON) $(LIB_VTERM) $(LIB_TUI) $(LIB_STORAGE) $(RUNTIME_LIBS) $(LIB_CORE) | $(DAEMON_TARGET)
 	$(CXX) $(CXXFLAGS) $< $(DAEMON_LIBS_GROUP) -o $@ $(LDFLAGS)
@@ -439,7 +451,16 @@ test-w7: test-w7-dash test-w7-collie
 
 test-p1-sprint: test-p1-mcp test-p1-tls test-p1-p1c test-p1-tui
 
-test-all: test test-f1 test-w3 test-w4 test-w5 test-w6 test-w7 test-p0 test-p1-sprint test-p2-sprint \
+test-v45-wave1: tests/test_v45_wave1
+	./tests/test_v45_wave1
+
+test-v45-wave3: tests/test_v45_wave3
+	./tests/test_v45_wave3
+
+test-v45-wave2: tests/test_v45_wave2
+	./tests/test_v45_wave2
+
+test-all: test-v45-wave1 test-v45-wave2 test-v45-wave3 test test-f1 test-w3 test-w4 test-w5 test-w6 test-w7 test-p0 test-p1-sprint test-p2-sprint \
           test-collie-compact-tui test-collie-serve
 
 clean:

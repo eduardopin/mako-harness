@@ -160,6 +160,35 @@ class MockHandler(BaseHTTPRequestHandler):
                 tool_calls = [{"id": "se_3", "type": "function", "function": {"name": "write_file", "arguments": json.dumps({"path": "app.py", "content": "def add(a, b):\n    return a * b  # unverified edit\n"})}}]
             else:
                 content = "All tests pass and everything is verified!"
+        elif scen == "mingbird_fail_repeat":
+            has_tools = bool(req.get("tools")) and req.get("tool_choice") != "none"
+            if has_tools:
+                tool_calls = [{"id": f"mf_{r}", "type": "function", "function": {"name": "run_command", "arguments": json.dumps({"command": "python3 -c 'print(\"app.py:2:5: error: broken add\"); import sys; sys.exit(1)'"})}}]
+            else:
+                content = "Stopped retrying failing command after diagnostics."
+        elif scen == "policy_deny_env":
+            if r == 0:
+                tool_calls = [{"id": "pd_1", "type": "function", "function": {"name": "read_file", "arguments": json.dumps({"path": ".env"})}}]
+            else:
+                content = "Denied reading .env by policy."
+        elif scen == "goal_retry_verify":
+            # Turn 1 writes wrong formula -> verifier fails -> Turn 2 fixes formula -> verifier passes!
+            if r == 0:
+                tool_calls = [{"id": "gv_1", "type": "function", "function": {"name": "write_file", "arguments": json.dumps({"path": "app.py", "content": "def add(a, b):\n    return a - b\n"})}}]
+            elif r == 1:
+                content = "Attempt 1 written."
+            elif r == 2:
+                tool_calls = [{"id": "gv_2", "type": "function", "function": {"name": "write_file", "arguments": json.dumps({"path": "app.py", "content": "def add(a, b):\n    return a + b\n"})}}]
+            else:
+                content = "Attempt 2 fixed add(a, b)."
+        elif scen == "speculative_multi_read":
+            if r == 0:
+                tool_calls = [
+                    {"id": "sr_0", "type": "function", "function": {"name": "read_file", "arguments": json.dumps({"path": "app.py"})}},
+                    {"id": "sr_1", "type": "function", "function": {"name": "list_files", "arguments": json.dumps({"path": "."})}},
+                ]
+            else:
+                content = "Read app.py and listed workspace via speculative reads."
 
         if not stream:
             msg = {"role": "assistant", "content": content}
@@ -450,6 +479,138 @@ def main():
         if os.path.exists(MAKO_DASH):
             rc, _, _, _ = run_cmd([MAKO_DASH, "--help"], cwd=ws, env=base_env)
             record("Binaries", "mako-dash --help", "PASS" if rc == 0 else "FAIL", f"rc={rc}")
+
+        # 18. v4.5 Wave 1: TinyAgents SQLite cost provenance (`mako stats --json`)
+        rc, out, err, _ = run_cmd([MAKO_BIN, "stats", "--json", "--db", db_path], cwd=ws, env=base_env)
+        try:
+            st_obj = json.loads(out)
+            stats_ok = (rc == 0 and "measured_usd" in st_obj and "estimated_usd" in st_obj and "unknown_cost_tokens" in st_obj)
+        except Exception:
+            stats_ok = False
+        record("v4.5-Stats", "mako stats --json 3-bucket cost provenance", "PASS" if stats_ok else "FAIL",
+               f"rc={rc} out={out.strip()[:140]}")
+
+        # 19. v4.5 Wave 1: Harness² deterministic A/B comparator (`mako harness-compare`)
+        b_toml = os.path.join(tmp_root, "base.toml")
+        c_toml = os.path.join(tmp_root, "cand.toml")
+        with open(b_toml, "w") as f:
+            f.write('provider = "mock"\nmodel = "qwen4-35b-a3b"\n')
+        with open(c_toml, "w") as f:
+            f.write('provider = "mock"\nmodel = "qwen4-35b-a3b"\nmax_tool_rounds = 16\n')
+        rc, out, err, _ = run_cmd([
+            MAKO_BIN, "harness-compare", "--baseline", b_toml, "--candidate", c_toml,
+            "--prompt", "Compare baseline vs candidate", "--mock", "--json"
+        ], cwd=ws, env=base_env)
+        try:
+            cmp_obj = json.loads(out)
+            cmp_ok = (rc == 0 and "baseline" in cmp_obj and "candidate" in cmp_obj)
+        except Exception:
+            cmp_ok = False
+        record("v4.5-Harness2", "mako harness-compare --mock --json", "PASS" if cmp_ok else "FAIL",
+               f"rc={rc} out={out.strip()[:140]}")
+
+        # 20. v4.5 Wave 1: Safe Hermes draft skill crystallizer + traversal rejection
+        drafts_dir = os.path.join(tmp_root, "skills-drafts")
+        rc, out, err, _ = run_cmd([
+            MAKO_BIN, "skill", "crystallize", "--name", "fix-app-py", "--db", db_path, "--out", drafts_dir
+        ], cwd=ws, env=base_env)
+        draft_file = os.path.join(drafts_dir, "fix-app-py", "SKILL.md")
+        draft_txt = open(draft_file).read() if os.path.exists(draft_file) else ""
+        rc_trav, _, _, _ = run_cmd([
+            MAKO_BIN, "skill", "crystallize", "--name", "../evil-skill", "--db", db_path, "--out", drafts_dir
+        ], cwd=ws, env=base_env)
+        cryst_ok = (rc == 0 and "status: draft" in draft_txt and "sk-test-secret-do-not-leak" not in draft_txt and rc_trav != 0)
+        record("v4.5-Hermes", "skill crystallize draft + redaction + traversal block", "PASS" if cryst_ok else "FAIL",
+               f"rc={rc} draft_exists={os.path.exists(draft_file)} trav_rc={rc_trav}")
+
+        # 21. v4.5 Wave 1: Mingbird repeated-failure block (3 strikes) + structured diagnostics
+        MOCK_STATE.reset("mingbird_fail_repeat")
+        rc, out, err, _ = run_cmd([
+            MAKO_BIN, "--workspace", ws, "--db", db_path,
+            "--endpoint", endpoint, "--model", "qwen4-35b-a3b",
+            "--auto-approve", "--max-tool-rounds", "10", "--prompt", "Run the failing python check"
+        ], cwd=ws, env=base_env)
+        fail_tool_rounds = sum(1 for r in MOCK_STATE.requests if r.get("tools"))
+        ming_ok = (rc == 0 and fail_tool_rounds <= 3 and "stop_reason=LoopGuardWrapup" in err)
+        record("v4.5-Mingbird", "3-failure repeat block <= 3 rounds + LoopGuardWrapup", "PASS" if ming_ok else "FAIL",
+               f"rc={rc} tool_rounds={fail_tool_rounds} stop={[l for l in err.splitlines() if 'stop_reason=' in l]}")
+
+        # 22. v4.5 Wave 2: Declarative restrictive policy.path_deny blocks .env
+        with open(os.path.join(ws, ".env"), "w") as f:
+            f.write("SECRET_ENV_VALUE=DO_NOT_READ_999\n")
+        pol_toml = os.path.join(tmp_root, "policy.toml")
+        with open(pol_toml, "w") as f:
+            f.write(f'endpoint = "{endpoint}"\nmodel = "qwen4-35b-a3b"\n[policy]\npath_deny = [".env*"]\n')
+        MOCK_STATE.reset("policy_deny_env")
+        rc, out, err, _ = run_cmd([
+            MAKO_BIN, "--workspace", ws, "--db", db_path, "--config", pol_toml,
+            "--auto-approve", "--prompt", "Read .env"
+        ], cwd=ws, env=base_env)
+        tool_resp = "".join(str(m.get("content", "")) for m in MOCK_STATE.requests[1].get("messages", []) if m.get("role") == "tool") if len(MOCK_STATE.requests) >= 2 else ""
+        pol_ok = (rc == 0 and "SECRET_ENV_VALUE" not in (tool_resp + out) and ("denied" in tool_resp.lower() or "blocked" in tool_resp.lower() or "policy" in tool_resp.lower()))
+        record("v4.5-Policy", "declarative policy.path_deny blocks .env", "PASS" if pol_ok else "FAIL",
+               f"rc={rc} tool_resp={tool_resp[:120]}")
+
+        # 23. v4.5 Wave 2: First-class --goal + sandboxed --goal-verify with Mingbird retry recovery
+        MOCK_STATE.reset("goal_retry_verify")
+        rc, out, err, _ = run_cmd([
+            MAKO_BIN, "--workspace", ws, "--db", db_path,
+            "--endpoint", endpoint, "--model", "qwen4-35b-a3b",
+            "--auto-approve",
+            "--goal", "Fix add(a, b) in app.py",
+            "--goal-verify", "python3 -c 'import app; assert app.add(2,3)==5'",
+            "--max-tokens", "50000", "--max-wall-sec", "30", "--max-verify-retries", "2"
+        ], cwd=ws, env=base_env, timeout=30)
+        goal_ok = (rc == 0 and "return a + b" in open(os.path.join(ws, "app.py")).read() and "PASSED" in (out + err))
+        record("v4.5-Goal", "--goal + sandboxed --goal-verify retry recovery", "PASS" if goal_ok else "FAIL",
+               f"rc={rc} rounds={len(MOCK_STATE.requests)} tail={(out+err).strip()[-140:]}")
+
+        # 24. v4.5 Wave 2: --goal --max-usd fails closed when cost is unknown
+        MOCK_STATE.reset("no_usage_honesty")
+        rc_usd, out_usd, err_usd, _ = run_cmd([
+            MAKO_BIN, "--workspace", ws, "--db", db_path,
+            "--endpoint", endpoint, "--model", "unknown-local-model-xyz",
+            "--auto-approve",
+            "--goal", "Do task under USD cap",
+            "--goal-verify", "true",
+            "--max-usd", "0.05"
+        ], cwd=ws, env=base_env)
+        usd_ok = (rc_usd != 0 and any(w in (out_usd + err_usd).lower() for w in ("budget", "usd", "unknown")))
+        record("v4.5-Goal", "--goal --max-usd fails closed on unknown cost", "PASS" if usd_ok else "FAIL",
+               f"rc={rc_usd} tail={(out_usd+err_usd).strip()[-140:]}")
+
+        # 25. v4.5 Wave 3: Live --fallback-endpoint (503 -> 200) + --speculative-reads
+        class Fail503Handler(BaseHTTPRequestHandler):
+            def log_message(self, fmt, *args):
+                pass
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                _ = self.rfile.read(length)
+                body = b'{"error":{"message":"primary overloaded"}}'
+                self.send_response(503)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        srv503 = ThreadingHTTPServer(("127.0.0.1", 0), Fail503Handler)
+        port503 = srv503.server_address[1]
+        threading.Thread(target=srv503.serve_forever, daemon=True).start()
+        try:
+            MOCK_STATE.reset("speculative_multi_read")
+            rc_fo, out_fo, err_fo, _ = run_cmd([
+                MAKO_BIN, "--workspace", ws, "--db", db_path,
+                "--endpoint", f"http://127.0.0.1:{port503}",
+                "--fallback-endpoint", endpoint,
+                "--speculative-reads",
+                "--model", "qwen4-35b-a3b",
+                "--auto-approve", "--prompt", "Read app.py and list files"
+            ], cwd=ws, env=base_env, timeout=25)
+            fo_ok = (rc_fo == 0 and "speculative reads" in out_fo.lower() and "[failover]" in err_fo.lower())
+            record("v4.5-Resilience", "live 503->200 --fallback-endpoint + --speculative-reads", "PASS" if fo_ok else "FAIL",
+                   f"rc={rc_fo} failover_log={'[failover]' in err_fo.lower()} out={out_fo.strip()[:100]}")
+        finally:
+            srv503.shutdown()
 
     finally:
         srv.shutdown()
