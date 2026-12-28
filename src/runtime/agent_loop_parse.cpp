@@ -450,6 +450,110 @@ void extract_xml_tool_calls(std::string& content,
         if (pass_extracted) content = trim_ws_copy(cleaned);
     }
 
+    // Pass 4: Markdown labeled tool calls such as:
+    //   **Tool call: list_files**
+    //   ```json
+    //   {"path": "..."}
+    //   ```
+    if (out_calls.empty() && content.find("```") != std::string::npos) {
+        std::string cleaned;
+        cleaned.reserve(content.size());
+        size_t cursor = 0;
+        bool pass_extracted = false;
+        auto is_valid_tool_ident = [](const std::string& s) -> bool {
+            if (s.empty() || s.size() > 96u) return false;
+            for (unsigned char ch : s) {
+                if (!std::isalnum(ch) && ch != '_' && ch != '-' && ch != '.') return false;
+            }
+            return true;
+        };
+        while (cursor < content.size()) {
+            const size_t fstart = content.find("```", cursor);
+            if (fstart == std::string::npos) {
+                cleaned.append(content, cursor, content.size() - cursor);
+                break;
+            }
+            const size_t nl = content.find('\n', fstart + 3);
+            if (nl == std::string::npos) {
+                cleaned.append(content, cursor, content.size() - cursor);
+                break;
+            }
+            const std::string lang = to_lower_ascii_copy(trim_ws_copy(content.substr(fstart + 3, nl - (fstart + 3))));
+            const size_t fend = content.find("```", nl + 1);
+            if (fend == std::string::npos) {
+                cleaned.append(content, cursor, content.size() - cursor);
+                break;
+            }
+
+            // Look back at the non-empty header line right before fstart
+            size_t h_end = fstart;
+            while (h_end > cursor && (content[h_end - 1] == '\n' || content[h_end - 1] == '\r' ||
+                                      content[h_end - 1] == ' '  || content[h_end - 1] == '\t')) {
+                --h_end;
+            }
+            size_t h_start = h_end;
+            while (h_start > cursor && content[h_start - 1] != '\n') {
+                --h_start;
+            }
+            const std::string hdr_raw = trim_ws_copy(content.substr(h_start, h_end - h_start));
+            std::string hdr_clean = hdr_raw;
+            // Strip leading markdown heading/bullets/bold markers
+            while (!hdr_clean.empty() && (hdr_clean.front() == '#' || hdr_clean.front() == '*' ||
+                                          hdr_clean.front() == '-' || hdr_clean.front() == '`' ||
+                                          hdr_clean.front() == ' ')) {
+                hdr_clean.erase(0, 1);
+            }
+            while (!hdr_clean.empty() && (hdr_clean.back() == '*' || hdr_clean.back() == '`' ||
+                                          hdr_clean.back() == ':' || hdr_clean.back() == ' ')) {
+                hdr_clean.pop_back();
+            }
+            const std::string hdr_low = to_lower_ascii_copy(hdr_clean);
+            std::string candidate_name;
+            static constexpr const char* kPrefixes[] = {
+                "tool call:", "tool_call:", "tool:", "call tool:", "calling tool:", "function call:"
+            };
+            for (const char* pfx : kPrefixes) {
+                const size_t plen = std::strlen(pfx);
+                if (hdr_low.rfind(pfx, 0) == 0) {
+                    candidate_name = trim_ws_copy(hdr_clean.substr(plen));
+                    while (!candidate_name.empty() &&
+                           (candidate_name.front() == '`' || candidate_name.front() == '*')) {
+                        candidate_name.erase(0, 1);
+                    }
+                    while (!candidate_name.empty() &&
+                           (candidate_name.back() == '`' || candidate_name.back() == '*')) {
+                        candidate_name.pop_back();
+                    }
+                    break;
+                }
+            }
+
+            bool parsed_ok = false;
+            const bool cand_lang = (lang == "json" || lang == "tool_call" || lang == "tool" || lang.empty());
+            if (cand_lang && !candidate_name.empty() && is_valid_tool_ident(candidate_name)) {
+                const std::string inner = trim_ws_copy(content.substr(nl + 1, fend - (nl + 1)));
+                Json parsed;
+                if (try_parse_relaxed_json_object(inner, parsed)) {
+                    ToolCall tc;
+                    tc.name = canonicalize_tool_name(candidate_name);
+                    tc.id = "md_call_" + std::to_string(turn_index) + "_" +
+                            std::to_string(round) + "_" + std::to_string(++call_seq);
+                    tc.arguments_json = parsed.dump();
+                    cleaned.append(content, cursor, h_start - cursor);
+                    out_calls.push_back(std::move(tc));
+                    parsed_ok = true;
+                    pass_extracted = true;
+                    extracted_any = true;
+                }
+            }
+            if (!parsed_ok) {
+                cleaned.append(content, cursor, (fend + 3) - cursor);
+            }
+            cursor = fend + 3;
+        }
+        if (pass_extracted) content = trim_ws_copy(cleaned);
+    }
+
     if (extracted_any) {
         content = trim_ws_copy(content);
     }
@@ -487,7 +591,11 @@ bool prompt_requires_tool_action(const std::string& prompt, AgentExecutionMode m
         low.find("run ") != std::string::npos || low.find("compile") != std::string::npos ||
         low.find("compil") != std::string::npos || low.find("make test") != std::string::npos ||
         low.find("testar o ") != std::string::npos || low.find("testar a ") != std::string::npos ||
-        low.find("teste o ") != std::string::npos || low.find("teste a ") != std::string::npos;
+        low.find("teste o ") != std::string::npos || low.find("teste a ") != std::string::npos ||
+        low.find("siga") != std::string::npos || low.find("continue") != std::string::npos ||
+        low.find("prossiga") != std::string::npos || low.find("retome") != std::string::npos ||
+        low.find("entreg") != std::string::npos || low.find("finalize") != std::string::npos ||
+        low.find("conclu") != std::string::npos;
 
     if (mode == AgentExecutionMode::Plan) {
         return has_read_action;
@@ -503,7 +611,8 @@ bool assistant_claimed_action_without_tools(const std::string& content) {
         "escrevi o arquivo", "editei o arquivo", "alterei o arquivo", "atualizei o arquivo",
         "executei os testes", "rodei os testes", "compilei o", "implementei em",
         "i created ", "i wrote ", "i have created ", "i have updated ",
-        "file has been created", "saved to ", "updated the file"
+        "file has been created", "saved to ", "updated the file",
+        "**tool call:", "tool call:"
     };
     for (const char* c : kClaims) {
         if (low.find(c) != std::string::npos) return true;

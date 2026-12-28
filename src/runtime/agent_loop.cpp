@@ -51,6 +51,8 @@ bool prompt_likely_needs_tools(const std::string& prompt) {
         "rode", "rodar", "exec", "run ", "cmd", "shell", "bash", "grep", "busc", "search", "find",
         "liste", "listar", "list ", "ls ", "analis", "audit", "refator", "implement", "inspec",
         "jogo", "game", "html", "svg", "canvas", "webgl", "three", "3d", "app", "site", "pagina", "script", "programa",
+        "godot", "blender", "glb", "shader", "personagem", "cutscene", "cinema", "video",
+        "siga", "continue", "prossiga", "retome", "entreg", "finalize", "conclu", "objetivo", "goal",
         "skill", "mcp", "tool", "plugin", "lsp", "memoria", "memory", "lembr", "projeto", "repo",
         ".cpp", ".hpp", ".py", ".ts", ".js", ".json", ".toml", ".md", ".sh", ".rs", ".go"
     };
@@ -94,8 +96,11 @@ struct AgentEngine::TurnSupervision {
         event.turn_index = engine.turn_index_;
         event.has_mid_turn = round >= 0;
         event.round_index = round >= 0 ? static_cast<uint32_t>(round) : 0;
+        const auto ref_start = (engine.turn_start_.time_since_epoch().count() > 0)
+                                   ? engine.turn_start_
+                                   : engine.supervisor_start_;
         event.elapsed_wall_sec = std::chrono::duration<double>(
-            std::chrono::steady_clock::now() - engine.supervisor_start_).count();
+            std::chrono::steady_clock::now() - ref_start).count();
         event.input_tokens = snap.total_reread_tokens - previous.total_reread_tokens;
         event.cache_read_tokens = snap.total_cached_tokens - previous.total_cached_tokens;
         event.output_tokens = snap.total_output_tokens - previous.total_output_tokens;
@@ -157,6 +162,9 @@ AgentEngine::TurnResult AgentEngine::run_turn(const std::string& user_prompt,
         supervisor_funnel_.begin_session(std::move(meta));
         supervisor_start_ = std::chrono::steady_clock::now();
     }
+    // Always measure active turn wall-time from the start of THIS turn so idle hours
+    // between user messages never falsely trip l1.wall_time_cap on the first tool call.
+    turn_start_ = std::chrono::steady_clock::now();
 
     // One exit for supervision, including cancellation, provider errors and forced wrap-ups.
     TurnSupervision supervision{*this, cockpit_.snapshot(), {}};
@@ -308,8 +316,12 @@ AgentEngine::TurnResult AgentEngine::run_tool_rounds(const std::string& user_pro
         Harness2Manager::build_deterministic_decomposition_plan(user_prompt, slim_local_turn);
     const bool explicit_squad =
         (user_prompt.rfind("/squad", 0) == 0 || user_prompt.rfind("[SQUAD]", 0) == 0);
+    const bool is_active_goal_turn =
+        (user_prompt.rfind("[MAKO:ACTIVE_GOAL", 0) == 0);
     const bool squad_mission_active =
         !cb.budget && // auxiliary requests do not report per-request usage
+        !is_active_goal_turn &&
+        (!slim_local_turn || explicit_squad) &&
         (g_mako_subagent_depth == 0) &&
         !is_mock_turn &&
         (execution_mode_ != AgentExecutionMode::Plan) &&
@@ -542,9 +554,39 @@ AgentEngine::TurnResult AgentEngine::run_tool_rounds(const std::string& user_pro
         if (slim_local) {
             const bool need_h2 = prompt_likely_needs_harness2_tools(user_prompt);
             const bool need_tools = sticky_local_tools_active_ || (round > 0) || force_tools_next_round ||
+                                    (history_.size() > 1u) ||
                                     need_h2 || prompt_likely_needs_tools(user_prompt) ||
                                     !Harness2Manager::build_deterministic_decomposition_plan(user_prompt, true).empty();
             if (need_tools) {
+                // Pre-connect & promote explicitly mentioned (or game-factory) trusted local MCP
+                // servers BEFORE round 0 builds schemas, keeping WarpGrid's RadixPrefixCache frozen
+                // from token 0 instead of invalidating the entire prefix on round 1 after tool_search.
+                if (round == 0 && !sticky_local_tools_active_) {
+                    if (auto* mcp_mgr = tools_.mcp_manager()) {
+                        std::string low_p = user_prompt;
+                        for (char& ch : low_p) {
+                            ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+                        }
+                        for (const auto& srv : mcp_mgr->servers()) {
+                            if (!srv.trusted) continue;
+                            std::string low_n = srv.name;
+                            for (char& ch : low_n) {
+                                ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+                            }
+                            const bool mentioned = (low_p.find(low_n) != std::string::npos);
+                            const bool is_game_srv = (low_n == "mako-game-factory") &&
+                                (low_p.find("jogo") != std::string::npos || low_p.find("game") != std::string::npos ||
+                                 low_p.find("godot") != std::string::npos || low_p.find("glb") != std::string::npos ||
+                                 low_p.find("cutscene") != std::string::npos || low_p.find("retro64") != std::string::npos ||
+                                 low_p.find("3dstudio") != std::string::npos);
+                            if (mentioned || is_game_srv) {
+                                if (mcp_mgr->connect_server(srv.name, 4000)) {
+                                    tools_.promote_mcp_server_tools(srv.name);
+                                }
+                            }
+                        }
+                    }
+                }
                 // Once tools activate in a local WarpGrid session, keep the exact same sorted schema
                 // block across turns so WarpGrid's RadixPrefixCache stays frozen (minimizing TTFT!).
                 sticky_local_tools_active_ = true;
@@ -564,8 +606,26 @@ AgentEngine::TurnResult AgentEngine::run_tool_rounds(const std::string& user_pro
                 maybe_add("write_file");
                 maybe_add("load_skill");
                 maybe_add("tool_search");
+                maybe_add("read_artifact");
+                // Expose up to 16 local/workspace MCP tools directly so local Qwen 35B can call
+                // high-level domain tools (e.g. mako-game-factory) without wasting rounds on tool_search.
+                size_t mcp_added = 0;
+                for (const auto& kv : ext_schemas) {
+                    if (mcp_added >= 16u) break;
+                    if (kv.first.rfind("mcp_", 0) == 0 || kv.first.rfind("mcp__", 0) == 0) {
+                        bool exists = false;
+                        for (const auto& cur : schemas) {
+                            if (cur.first == kv.first) { exists = true; break; }
+                        }
+                        if (!exists) {
+                            schemas.push_back(kv);
+                            ++mcp_added;
+                        }
+                    }
+                }
                 if (need_h2) {
-                    maybe_add("invoke_subagent");
+                    // Do NOT expose invoke_subagent on single-slot local WarpGrid: it serializes on 1 slot,
+                    // breaks prefix cache, and forces Plan-mode read-only prompts in non-git workspaces.
                     maybe_add("update_steps");
                     maybe_add("record_lesson");
                 }

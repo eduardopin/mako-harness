@@ -1276,11 +1276,101 @@ bool LiveTuiRuntime::Impl::handle_slash_command(const std::string& active_pid, c
         append_chat_message(active_pid, wh::Role::Assistant, oss.str());
         return true;
     }
+    // 13b. /goal <objetivo> [--verify "<cmd>"] [--max <N>] | /goal status | /goal stop|clear
+    if (cmd_word == "/goal") {
+        const std::string arg = wh::trim_ws(rest);
+        const std::string arg_low = lower_copy(arg);
+        if (arg.empty() || arg_low == "status") {
+            append_chat_message(active_pid, wh::Role::User, trimmed);
+            if (!active_goal_.active) {
+                append_chat_message(
+                    active_pid, wh::Role::Assistant,
+                    "[goal] Nenhum objetivo ativo.\n"
+                    "Uso:\n"
+                    "  /goal <objetivo completo> [--verify \"<cmd>\"] [--max 8]\n"
+                    "  /goal status   Mostra objetivo e iteracao atual\n"
+                    "  /goal stop     Cancela/limpa o objetivo ativo");
+            } else {
+                std::ostringstream oss;
+                oss << "[goal] ATIVO (pane=" << active_goal_.pane_id
+                    << " · iter=" << active_goal_.current_iter << "/" << active_goal_.max_iterations << ")\n"
+                    << "  Objetivo: " << active_goal_.objective;
+                if (!active_goal_.verify_cmd.empty()) {
+                    oss << "\n  Verify:   " << active_goal_.verify_cmd
+                        << " (ultimo exit=" << active_goal_.last_verify_exit << ")";
+                }
+                append_chat_message(active_pid, wh::Role::Assistant, oss.str());
+            }
+            return true;
+        }
+        if (arg_low == "stop" || arg_low == "clear" || arg_low == "off") {
+            append_chat_message(active_pid, wh::Role::User, trimmed);
+            const bool was_active = active_goal_.active;
+            if (was_active && mako_store.is_open() && !active_goal_.goal_id.empty()) {
+                (void)mako_store.update_goal_status(active_goal_.goal_id, "cancelled");
+            }
+            active_goal_ = ActiveGoalState{};
+            if (turn_running_.load(std::memory_order_acquire)) {
+                turn_cancel_.store(true, std::memory_order_release);
+            }
+            append_chat_message(active_pid, wh::Role::Assistant,
+                                was_active ? "[goal] Objetivo ativo encerrado e limpo."
+                                           : "[goal] Nenhum objetivo estava ativo.");
+            return true;
+        }
+
+        // Parse optional --verify <cmd> and --max <N> flags from the goal string
+        std::string objective = arg;
+        std::string verify_cmd;
+        int max_iters = 8;
+
+        auto extract_flag = [&](const std::string& flag, std::string& val_out) -> bool {
+            const size_t pos = objective.find(flag);
+            if (pos == std::string::npos) return false;
+            size_t vs = pos + flag.size();
+            while (vs < objective.size() && std::isspace(static_cast<unsigned char>(objective[vs]))) ++vs;
+            size_t ve = vs;
+            if (vs < objective.size() && (objective[vs] == '"' || objective[vs] == '\'')) {
+                const char q = objective[vs++];
+                ve = objective.find(q, vs);
+                if (ve == std::string::npos) ve = objective.size();
+                val_out = objective.substr(vs, ve - vs);
+                if (ve < objective.size()) ++ve;
+            } else {
+                const size_t next_flag = objective.find(" --", vs);
+                ve = (next_flag == std::string::npos) ? objective.size() : next_flag;
+                val_out = wh::trim_ws(objective.substr(vs, ve - vs));
+            }
+            std::string before = wh::trim_ws(objective.substr(0, pos));
+            std::string after  = (ve < objective.size()) ? wh::trim_ws(objective.substr(ve)) : "";
+            objective = before.empty() ? after : (after.empty() ? before : (before + " " + after));
+            return true;
+        };
+
+        std::string max_str;
+        if (extract_flag("--max", max_str)) {
+            try {
+                max_iters = std::clamp(std::stoi(max_str), 1, 25);
+            } catch (...) {}
+        }
+        (void)extract_flag("--verify", verify_cmd);
+        objective = wh::trim_ws(objective);
+        if (objective.empty()) {
+            append_chat_message(active_pid, wh::Role::User, trimmed);
+            append_chat_message(active_pid, wh::Role::Assistant,
+                                "[goal] Informe o texto do objetivo antes de --verify/--max.");
+            return true;
+        }
+        start_async_goal_loop(active_pid, objective, verify_cmd, max_iters, /*from_remote=*/false);
+        return true;
+    }
+
     if (cmd_word == "/help") {
         append_chat_message(active_pid, wh::Role::User, trimmed);
         append_chat_message(
             active_pid, wh::Role::Assistant,
             "Comandos MAKO (0 tokens LLM):\n"
+            "  /goal <obj> [--verify \"<cmd>\"] [--max N]  Loop continuo com objetivo ancorado ate concluir (/goal status|stop)\n"
             "  /mode [plan|manual|auto]   Troca modo de aprovacao (ou Shift+Tab)\n"
             "  /dash [status|tui|gui]     Painel WarpGrid + URL + Collie + Daemon\n"
             "  /history [N]               Lista ultimos prompts enviados (.mako/input_history.txt)\n"

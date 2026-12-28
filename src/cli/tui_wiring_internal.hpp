@@ -186,6 +186,20 @@ struct LiveTuiRuntime::Impl {
     } shared_turn_;
     std::string live_turn_pid_; // UI thread only: pane the running turn belongs to
 
+    // Persistent interactive /goal loop state (TUI + Collie)
+    struct ActiveGoalState {
+        bool        active = false;
+        std::string pane_id;
+        std::string goal_id;
+        std::string objective;
+        std::string verify_cmd;
+        int         max_iterations = 8;
+        int         current_iter   = 0;
+        int         last_verify_exit = -1;
+        std::string last_verify_tail;
+    };
+    ActiveGoalState active_goal_;
+
     // Background WarpGrid telemetry poller
     std::mutex                     wg_mu;
     std::string                    wg_target_endpoint;
@@ -271,6 +285,11 @@ struct LiveTuiRuntime::Impl {
     // tui_wiring_session.cpp
     void join_previous_worker_if_done();
     void start_async_llm_turn(const std::string& pid, const std::string& text, bool from_remote = false);
+    void start_async_goal_loop(const std::string& pid,
+                               const std::string& objective,
+                               const std::string& verify_cmd,
+                               int max_iterations,
+                               bool from_remote = false);
     void start_async_shell_command(const std::string& pid,
                                    const std::string& cmd,
                                    const std::string& cwd,

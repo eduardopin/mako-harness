@@ -1076,6 +1076,12 @@ SandboxedProbeResult run_sandboxed_child_impl(const KernelSandboxConfig& cfg,
             ::setenv(v1.c_str(), "/dev/null", 1);
             const std::string new_cnt = std::to_string(cfg_cnt + 2);
             ::setenv("GIT_CONFIG_COUNT", new_cnt.c_str(), 1);
+            if (!effective_cfg.landlock.workspace_dir.empty()) {
+                const std::string xdg_base = effective_cfg.landlock.workspace_dir + "/.mako/xdg";
+                ::setenv("XDG_DATA_HOME",   (xdg_base + "/data").c_str(),   1);
+                ::setenv("XDG_CACHE_HOME",  (xdg_base + "/cache").c_str(),  1);
+                ::setenv("XDG_CONFIG_HOME", (xdg_base + "/config").c_str(), 1);
+            }
         }
 
         for (const auto& kv : effective_cfg.env_overrides) {

@@ -15,7 +15,7 @@ namespace {
 
 std::vector<std::string> default_commands(bool thinking) {
     std::vector<std::string> cmds = {
-        "/compact", "/clear", "/plan", "/diff",
+        "/goal", "/compact", "/clear", "/plan", "/diff",
         "/checkpoint", "/handoff", "/model", "/mcp"
     };
     if (thinking) {

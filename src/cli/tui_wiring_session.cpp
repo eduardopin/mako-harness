@@ -140,8 +140,10 @@ void LiveTuiRuntime::Impl::start_async_llm_turn(const std::string& pid, const st
 
     eng->config().resume_session_id = store_session_id;
     const std::string prompt_copy = text;
+    const bool run_goal_mode = (active_goal_.active && active_goal_.pane_id == pid && !active_goal_.objective.empty());
+    ActiveGoalState goal_cfg = run_goal_mode ? active_goal_ : ActiveGoalState{};
 
-    turn_worker_ = std::thread([this, eng, pid, prompt_copy]() {
+    turn_worker_ = std::thread([this, eng, pid, prompt_copy, run_goal_mode, goal_cfg]() mutable {
         ttsr_engine.reset_stream_position();
         uint32_t turn_tests = 0;
         uint32_t turn_tests_green = 0;
@@ -505,7 +507,131 @@ void LiveTuiRuntime::Impl::start_async_llm_turn(const std::string& pid, const st
         // PLAN mode remains preview-only (and mutating tools are blocked by SafetyPolicy anyway).
         const bool preview_edits = (eng->execution_mode() == wh::AgentExecutionMode::Plan);
         // H7: Pass -1 so AgentEngine honors configurable max_tool_rounds (TOML / --max-tool-rounds, default 32).
-        wh::AgentEngine::TurnResult res = eng->run_turn(prompt_copy, cb, /*max_tool_rounds=*/-1, preview_edits);
+        wh::AgentEngine::TurnResult res;
+        if (!run_goal_mode) {
+            res = eng->run_turn(prompt_copy, cb, /*max_tool_rounds=*/-1, preview_edits);
+        } else {
+            const int max_iters = std::clamp(goal_cfg.max_iterations, 1, 25);
+            const std::string ws_cwd = eng->config().workspace_dir.empty() ? "." : eng->config().workspace_dir;
+            std::string iter_prompt;
+            bool goal_passed = false;
+            std::string accumulated_goal_notes;
+            for (int iter = 1; iter <= max_iters; ++iter) {
+                if (turn_cancel_.load(std::memory_order_acquire) || app_exiting_.load(std::memory_order_acquire)) {
+                    break;
+                }
+                {
+                    std::lock_guard<std::mutex> lk(turn_mu_);
+                    active_goal_.current_iter = iter;
+                    shared_turn_.phase = "goal " + std::to_string(iter) + "/" + std::to_string(max_iters);
+                    shared_turn_.pending_logs.push_back(
+                        "[goal] Iteracao " + std::to_string(iter) + "/" + std::to_string(max_iters) +
+                        " — " + compact_snippet(goal_cfg.objective, 72));
+                }
+                if (iter == 1) {
+                    iter_prompt =
+                        "[MAKO:ACTIVE_GOAL iter=1/" + std::to_string(max_iters) + "]\n"
+                        "OBJETIVO OBRIGATORIO (NAO PERCA O FOCO):\n" + goal_cfg.objective + "\n"
+                        "INSTRUCOES DE EXECUCAO:\n"
+                        "- Execute usando tools reais (MCP/arquivos/comandos) sem parar em listas de pendencias.\n"
+                        "- Nao invente resultados; verifique tudo no disco/engine.\n"
+                        "- So encerre a entrega emitindo o marcador literal [GOAL_COMPLETE] quando 100% do objetivo estiver cumprido.\n";
+                    if (!prompt_copy.empty() && prompt_copy != goal_cfg.objective) {
+                        iter_prompt += "\nPedido atual do usuario:\n" + prompt_copy;
+                    }
+                }
+                res = eng->run_turn(iter_prompt, cb, /*max_tool_rounds=*/-1, preview_edits);
+                if (turn_cancel_.load(std::memory_order_acquire) || app_exiting_.load(std::memory_order_acquire)) {
+                    break;
+                }
+                if (!res.ok) {
+                    const bool is_loop_err =
+                        res.error.find("repetition loop") != std::string::npos ||
+                        res.error.find("loop") != std::string::npos;
+                    if (is_loop_err && iter < max_iters) {
+                        {
+                            std::lock_guard<std::mutex> lk(turn_mu_);
+                            shared_turn_.pending_logs.push_back(
+                                "[goal] WarpGrid loop recuperado — continuando com passo atomico (" +
+                                std::to_string(iter + 1) + "/" + std::to_string(max_iters) + ")");
+                        }
+                        iter_prompt =
+                            "[MAKO:ACTIVE_GOAL iter=" + std::to_string(iter + 1) + "/" + std::to_string(max_iters) + "]\n"
+                            "OBJETIVO OBRIGATORIO:\n" + goal_cfg.objective + "\n"
+                            "A rodada anterior atingiu loop de repeticao no gerador. NAO reescreva arquivos grandes inteiros nem .tscn extensos. "
+                            "Faca APENAS UMA edicao pequena e objetiva por vez, verifique o resultado e avance ate concluir com [GOAL_COMPLETE].";
+                        continue;
+                    }
+                    break;
+                }
+
+                // Check explicit verifier command if provided
+                if (!goal_cfg.verify_cmd.empty()) {
+                    {
+                        std::lock_guard<std::mutex> lk(turn_mu_);
+                        shared_turn_.phase = "verificando goal";
+                        shared_turn_.active_tool = "goal_verify";
+                    }
+                    auto vres = run_shell_command_portable(goal_cfg.verify_cmd, ws_cwd, 90000);
+                    std::string vout = vres.stdout_data;
+                    if (!vres.stderr_data.empty()) {
+                        if (!vout.empty() && vout.back() != '\n') vout += "\n";
+                        vout += vres.stderr_data;
+                    }
+                    if (vout.size() > 2000u) vout = vout.substr(vout.size() - 2000u);
+                    {
+                        std::lock_guard<std::mutex> lk(turn_mu_);
+                        active_goal_.last_verify_exit = vres.exit_code;
+                        active_goal_.last_verify_tail = vout;
+                        shared_turn_.pending_logs.push_back(
+                            "[goal:verify] exit=" + std::to_string(vres.exit_code) + " (" +
+                            compact_snippet(goal_cfg.verify_cmd, 48) + ")");
+                    }
+                    if (vres.exit_code == 0) {
+                        goal_passed = true;
+                        accumulated_goal_notes = "\n\n[goal] CONCLUIDO na iteracao " + std::to_string(iter) +
+                                                 "/" + std::to_string(max_iters) + " (verify exit=0).";
+                        break;
+                    }
+                    iter_prompt =
+                        "[MAKO:ACTIVE_GOAL iter=" + std::to_string(iter + 1) + "/" + std::to_string(max_iters) + "]\n"
+                        "OBJETIVO OBRIGATORIO:\n" + goal_cfg.objective + "\n"
+                        "O verificador independente falhou (exit=" + std::to_string(vres.exit_code) +
+                        " em `" + goal_cfg.verify_cmd + "`). Corrija usando tools reais e avance ate passar:\n" +
+                        (vout.empty() ? "(sem saida)" : vout);
+                } else {
+                    const bool marked_done = (res.assistant_text.find("[GOAL_COMPLETE]") != std::string::npos);
+                    const bool stopped_early = (res.stop_reason == wh::TurnStopReason::MaxToolRounds ||
+                                                res.stop_reason == wh::TurnStopReason::LoopGuardWrapup);
+                    if (marked_done && !stopped_early && (res.tool_calls_executed > 0 || iter > 1)) {
+                        goal_passed = true;
+                        accumulated_goal_notes = "\n\n[goal] CONCLUIDO na iteracao " + std::to_string(iter) +
+                                                 "/" + std::to_string(max_iters) + ".";
+                        break;
+                    }
+                    iter_prompt =
+                        "[MAKO:ACTIVE_GOAL iter=" + std::to_string(iter + 1) + "/" + std::to_string(max_iters) + "]\n"
+                        "OBJETIVO OBRIGATORIO:\n" + goal_cfg.objective + "\n"
+                        "O objetivo AINDA NAO FOI CONCLUIDO (voce ainda nao concluiu tudo nem emitiu [GOAL_COMPLETE]). "
+                        "NAO repita o que ja foi feito e NAO pare em lista de pendencias. "
+                        "Execute AGORA os proximos passos concretos com tools reais (MCP/arquivos/comandos) ate entregar tudo e entao finalize com [GOAL_COMPLETE].";
+                }
+            }
+            if (goal_passed) {
+                if (!accumulated_goal_notes.empty()) res.assistant_text += accumulated_goal_notes;
+                if (mako_store.is_open() && !goal_cfg.goal_id.empty()) {
+                    (void)mako_store.update_goal_status(goal_cfg.goal_id, "passed");
+                }
+                std::lock_guard<std::mutex> lk(turn_mu_);
+                active_goal_.active = false;
+            } else if (!turn_cancel_.load(std::memory_order_acquire) && res.ok) {
+                res.assistant_text += "\n\n[goal] Limite de " + std::to_string(max_iters) +
+                                      " iteracoes atingido sem conclusao total. Use `/goal status` ou envie uma mensagem para continuar.";
+                if (mako_store.is_open() && !goal_cfg.goal_id.empty()) {
+                    (void)mako_store.update_goal_status(goal_cfg.goal_id, "failed");
+                }
+            }
+        }
         finalize_collie_think();
         finalize_collie_reply();
 
@@ -630,6 +756,43 @@ void LiveTuiRuntime::Impl::start_async_llm_turn(const std::string& pid, const st
         }
         turn_running_.store(false, std::memory_order_release);
     });
+}
+
+void LiveTuiRuntime::Impl::start_async_goal_loop(const std::string& pid,
+                                                 const std::string& objective,
+                                                 const std::string& verify_cmd,
+                                                 int max_iterations,
+                                                 bool from_remote) {
+    if (turn_running_.load(std::memory_order_acquire)) {
+        app.state().status_flash = "Turno em andamento (Esc ou /goal stop para cancelar)";
+        return;
+    }
+    ActiveGoalState gs;
+    gs.active         = true;
+    gs.pane_id        = pid;
+    gs.goal_id        = "goal-" + std::to_string(steady_now_ms());
+    gs.objective      = objective;
+    gs.verify_cmd     = verify_cmd;
+    gs.max_iterations = std::clamp(max_iterations, 1, 25);
+    gs.current_iter   = 0;
+
+    if (mako_store.is_open()) {
+        wh::storage::GoalRecord rec;
+        rec.id         = gs.goal_id;
+        rec.session_id = store_session_id;
+        rec.title      = objective;
+        rec.started_ms = steady_now_ms();
+        (void)mako_store.create_goal(rec);
+    }
+    {
+        std::lock_guard<std::mutex> lk(turn_mu_);
+        active_goal_ = gs;
+    }
+
+    std::string banner = "[goal] Objetivo ativado (" + std::to_string(gs.max_iterations) + " iter max): " + objective;
+    if (!verify_cmd.empty()) banner += "\n  Verify: " + verify_cmd;
+    append_chat_message(pid, wh::Role::System, banner, /*mirror_to_space=*/!from_remote);
+    start_async_llm_turn(pid, objective, from_remote);
 }
 
 void LiveTuiRuntime::Impl::start_async_shell_command(const std::string& pid,

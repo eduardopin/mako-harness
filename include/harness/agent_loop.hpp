@@ -259,6 +259,7 @@ private:
     CockpitEngine                cockpit_;
     supervisor::SupervisorFunnel supervisor_funnel_;
     std::chrono::steady_clock::time_point supervisor_start_;
+    std::chrono::steady_clock::time_point turn_start_{};
     PrefixCacheGuardian          guardian_;
     GroundTruthLedger            ledger_;
     SovereignMemoryStore         memory_;
