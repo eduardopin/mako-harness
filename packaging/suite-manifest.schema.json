@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://mako.local/schemas/suite-manifest/v1/suite-manifest.schema.json",
   "title": "WarpGrid + MAKO Suite Bundle Manifest",
-  "description": "Self-verifying manifest schema for a joint WarpGrid + MAKO Harness v4.4 release bundle.",
+  "description": "Self-verifying manifest schema for a joint WarpGrid + MAKO Harness v4.5 release bundle.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -23,12 +23,12 @@
     "suite_version": {
       "type": "string",
       "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([.-][0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$",
-      "description": "Semantic or release version identifier for the joint WarpGrid + MAKO suite (e.g., 4.4.0)."
+      "description": "Semantic or release version identifier for the joint WarpGrid + MAKO suite (e.g., 4.5.0)."
     },
     "mako_version": {
       "type": "string",
       "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([.-][0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$",
-      "description": "Semantic version of MAKO Harness packaged in this suite (e.g., 4.4.0)."
+      "description": "Semantic version of MAKO Harness packaged in this suite (e.g., 4.5.0)."
     },
     "schema_version": {
       "type": "integer",
@@ -69,7 +69,7 @@
     "contract": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Interoperability contract pinned between MAKO Harness v4.4 and WarpGrid.",
+      "description": "Interoperability contract pinned between MAKO Harness v4.5 and WarpGrid.",
       "required": [
         "telemetry_schema_version",
         "control_socket_protocol",

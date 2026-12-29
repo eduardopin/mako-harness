@@ -34,7 +34,7 @@
     "name": "MAKO Harness",
     "applicationCategory": "DeveloperApplication",
     "operatingSystem": "Linux, macOS, Windows",
-    "softwareVersion": "4.4",
+    "softwareVersion": "4.5.0",
     "url": "https://eduardopin.github.io/mako-harness/",
     "codeRepository": "https://github.com/eduardopin/mako-harness",
     "license": "https://polyformproject.org/licenses/noncommercial/1.0.0",
@@ -785,7 +785,7 @@
           </p>
           <div class="hero-actions">
             <a class="btn btn-primary" href="https://github.com/eduardopin/mako-harness">★ Star on GitHub</a>
-            <a class="btn btn-ghost" href="https://github.com/eduardopin/mako-harness/releases/latest">Download v4.4.0</a>
+            <a class="btn btn-ghost" href="https://github.com/eduardopin/mako-harness/releases/latest">Download v4.5.0</a>
             <a class="btn btn-ghost" href="https://github.com/cglab-public/warpgrid">CG/lab WarpGrid</a>
           </div>
           <div class="install-box">
@@ -811,7 +811,7 @@
         <!-- Signature interactive element: Live 24-bit MAKO TUI Cockpit Simulator -->
         <div class="tui-shell" aria-label="Interactive MAKO 24-bit TUI Cockpit comparison">
           <div class="tui-chrome">
-            <span class="tui-title">mako v4.4 · Qwen4-35B-A3B · RTX 4050 6 GiB</span>
+            <span class="tui-title">mako v4.5 · Qwen4-35B-A3B · RTX 4050 6 GiB</span>
             <div class="mode-switch" role="group" aria-label="Compare harness mode">
               <button class="mode-btn" type="button" id="btn-mako" aria-pressed="true">MAKO + WarpGrid</button>
               <button class="mode-btn" type="button" id="btn-generic" aria-pressed="false">Generic Harness</button>
@@ -1015,9 +1015,9 @@
             <p>Consumes WarpGrid SSE telemetry through a 64-slot drop-buffer (never stalls inference) and sends authenticated <code class="mono">AF_UNIX</code> / Bearer control commands (<code class="mono">slot_pin_prefix</code>, <code class="mono">submit_quant_switch</code>).</p>
           </article>
           <article class="eng-card">
-            <span class="eng-badge">STORAGE · SQLITE WAL + SHADOW GIT</span>
-            <h3>DAG Memory &amp; 3-Way Checkpoints</h3>
-            <p>Unified <code class="mono">.mako/mako.db</code> (DAG conversation branching, byte-offset pagination, FTS5 BM25 search) plus isolated <code class="mono">.mako/checkpoints.git</code> restoring files, chat, or both without touching <code class="mono">.git/</code>.</p>
+            <span class="eng-badge">STORAGE &amp; GOALS · SQLITE WAL + SHADOW GIT</span>
+            <h3>DAG Memory, 3-Way Checkpoints &amp; <code class="mono">--goal</code></h3>
+            <p>Unified <code class="mono">.mako/mako.db</code> (DAG branching, FTS5 search, 3-bucket <code class="mono">mako stats</code> cost provenance, transactional <code class="mono">--goal</code> token/USD/wall caps) plus isolated <code class="mono">.mako/checkpoints.git</code> and sandboxed <code class="mono">--goal-verify</code> loops.</p>
           </article>
         </div>
       </div>
@@ -1039,7 +1039,7 @@
             </li>
             <li>
               <svg class="check-ico" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 8.5L6.5 12L13 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              <span><strong>Fail-closed headless AUTO &amp; lexical shell safety:</strong> Unified lexical classifier blocks dangerous/wrapped commands (<code class="mono">exit=3</code>) when no interactive approver is attached. Read <a href="https://github.com/eduardopin/mako-harness/blob/main/SECURITY.md">SECURITY.md</a>.</span>
+              <span><strong>Fail-closed headless AUTO, declarative <code class="mono">[policy]</code> &amp; privacy failover:</strong> Unified lexical classifier blocks dangerous commands (<code class="mono">exit=3</code>), <code class="mono">--goal-verify</code> mandates Landlock+Seccomp, and <code class="mono">--fallback-endpoint</code> blocks local&rarr;cloud failover by default. Read <a href="https://github.com/eduardopin/mako-harness/blob/main/SECURITY.md">SECURITY.md</a>.</span>
             </li>
           </ul>
         </div>

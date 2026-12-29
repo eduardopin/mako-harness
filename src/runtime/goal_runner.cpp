@@ -1,5 +1,6 @@
 #include "harness/goal_runner.hpp"
 #include "harness/diagnostics.hpp"
+#include "harness/provider_failover.hpp"
 #include "storage/mako_store.hpp"
 
 #include <algorithm>
@@ -41,6 +42,11 @@ std::string correction_prompt(const SandboxedProbeResult& verification) {
 SandboxedProbeResult run_goal_verifier(const HarnessConfig& cfg, const std::string& command,
                                        Clock::time_point deadline) {
     SandboxedProbeResult failure;
+    if (!cfg.sandbox_enabled) {
+        failure.exit_code = 126;
+        failure.error = "--goal-verify requires Landlock + Seccomp-BPF sandbox (cannot run with --no-sandbox)";
+        return failure;
+    }
     std::error_code ec;
     const auto root = std::filesystem::canonical(cfg.workspace_dir, ec);
     if (ec || !std::filesystem::is_directory(root, ec) || command.empty() ||
@@ -49,8 +55,8 @@ SandboxedProbeResult run_goal_verifier(const HarnessConfig& cfg, const std::stri
         return failure;
     }
     KernelSandboxConfig sandbox;
-    const bool enabled = cfg.sandbox_enabled || cfg.security_mode != SecurityMode::Standard;
-    sandbox.enable_landlock = sandbox.enable_seccomp = enabled;
+    sandbox.enable_landlock = true;
+    sandbox.enable_seccomp = true;
     sandbox.allow_unsupported_kernel_fallback = false;
     sandbox.landlock.workspace_dir = root.string();
     sandbox.landlock.allow_default_system_ro = true;
@@ -69,8 +75,8 @@ SandboxedProbeResult run_goal_verifier(const HarnessConfig& cfg, const std::stri
         result.timed_out = true;
         result.exit_code = 124;
         result.error = "wall_exceeded";
-    } else if (enabled && (!result.sandbox_applied || result.landlock_abi < 1 ||
-                           !result.seccomp_applied || result.fallback_used)) {
+    } else if (!result.sandbox_applied || result.landlock_abi < 1 ||
+               !result.seccomp_applied || result.fallback_used) {
         result.exit_code = 126;
         result.error = "verifier sandbox unavailable: " + result.error;
     }
@@ -82,6 +88,10 @@ GoalResult run_goal(AgentEngine& engine, storage::MakoStore& store, const GoalOp
     GoalResult result;
     const auto start = Clock::now();
     const auto cfg = engine.config();
+    if (!cfg.sandbox_enabled) {
+        result.reason = "--goal-verify requires Landlock + Seccomp-BPF sandbox (cannot run with --no-sandbox)";
+        return result;
+    }
     if (options.text.empty() || options.verify.empty() || options.max_tokens < 0 ||
         !std::isfinite(options.max_usd) || options.max_usd < 0 || options.max_wall_sec < 0 ||
         options.max_wall_sec > duration_cast<seconds>(Clock::time_point::max() - start).count()) {
@@ -130,8 +140,14 @@ GoalResult run_goal(AgentEngine& engine, storage::MakoStore& store, const GoalOp
         return false;
     };
     budget.charge = [&](const UsageStats& usage, std::string& error) {
+        const bool eff_local = usage.failover_used
+            ? is_local_endpoint_url(usage.provider_endpoint)
+            : local_provider;
+        const std::string eff_provider = usage.failover_used
+            ? failover_provider_label(usage.provider_endpoint)
+            : cfg.provider;
         std::optional<double> price;
-        if (!store.record_turn_cost(goal.session_id, cfg.provider, cfg.model_name, usage, local_provider, &price)) {
+        if (!store.record_turn_cost(goal.session_id, eff_provider, cfg.model_name, usage, eff_local, &price)) {
             error = "DbError recording turn cost";
             return TurnStopReason::Error;
         }

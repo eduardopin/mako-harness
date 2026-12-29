@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release SemVer without leading v (e.g. 4.4.0)'
+        description: 'Release SemVer without leading v (e.g. 4.5.0)'
         required: true
-        default: '4.4.0'
+        default: '4.5.0'
 
 permissions:
   contents: read
@@ -126,11 +126,13 @@ jobs:
           - \`SHA256SUMS\` (verify with \`sha256sum -c SHA256SUMS\`, then run \`./verify_bundle.sh\` and \`./install.sh\`)
 
           ### Highlights in ${TAG}
-          - Unified lexical shell safety classifier (\`shell_safety.cpp\`) + fail-closed headless \`AUTO\` mode (\`exit=3\`)
-          - Honest KV cache telemetry (zero fabricated \`cached_tokens\` when server omits \`usage\`) + headless \`--trace <jsonl>\`
-          - Mid-turn + end-of-turn L1–L7 \`SupervisorFunnel\` inside \`AgentEngine::run_turn()\` with lexical L5 verification & post-edit invalidation
-          - Exact identical-call/identical-output \`LoopGuard\` wrap-up (\`<= 4\` rounds) + explicit \`TurnStopReason\`
-          - Clean modular C++20 runtime & TUI wiring (every module \`<= 1,500\` LOC) + live CI (Make, CMake 50/50 CTest, Clang ASan+UBSan, 32/32 E2E Journey)
+          - First-class autonomous CLI \`--goal\` / \`--goal-verify\` with transactional SQLite token/USD/wall-clock caps and mandatory Landlock + Seccomp-BPF verifier sandbox (plus interactive TUI \`/goal\`)
+          - Mingbird linear-time compiler/test error diagnostics (\`[ERROR_DIAGNOSTICS]\`), 3-failure repeat cutoff + OpenClaw poll guard
+          - TinyAgents SQLite \`turn_costs\` provenance + \`mako stats\` (\`measured\` / \`estimated\` / \`unknown\`), including accurate post-failover endpoint attribution
+          - Harness² A/B comparison (\`mako harness-compare\`), Hermes safe skill drafts (\`mako skill crystallize\`), and jcode daemon RSS telemetry
+          - Declarative restrictive \`[policy]\` path/command rules + safe pre-approval \`HookAction::Rewrite\` (max 1 rewrite, same tool, full post-rewrite re-validation)
+          - Safe provider failover (\`--fallback-endpoint\`) with default-deny local->cloud privacy barrier + opt-in speculative streaming reads (\`--speculative-reads\`)
+          - Clean modular C++20 runtime & TUI wiring (every module \`<= 1,500\` LOC) + live CI (Make, CMake CTest, Clang ASan+UBSan, 40/40 E2E Journey)
 
           Licensed under PolyForm Noncommercial 1.0.0. Commercial licensing by CG/lab."
 

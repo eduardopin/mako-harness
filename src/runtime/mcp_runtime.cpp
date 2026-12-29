@@ -439,7 +439,7 @@ public:
         params["capabilities"]    = Json::object();
         Json ci = Json::object();
         ci["name"]    = "mako";
-        ci["version"] = "4.4.0";
+        ci["version"] = "4.5.0";
         params["clientInfo"] = std::move(ci);
 
         Json res;

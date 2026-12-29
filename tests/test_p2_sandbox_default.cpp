@@ -6,7 +6,7 @@
 //   4. Seccomp-BPF blocks dangerous syscalls (ptrace, kexec_load, bpf, keyctl) with EPERM (errno=1)
 //   5. --no-sandbox / cfg.sandbox_enabled = false opt-out & ToolRegistry toggle
 //   6. Untrusted repo TOML security invariant (from_repo=true CANNOT disable sandbox; from_repo=false respects it)
-//   7. CLI smoke: ./mako --help shows mako v4.4 and --no-sandbox
+//   7. CLI smoke: ./mako --help shows mako v4.5 and --no-sandbox
 //   8. P2-C1 regression: socket(AF_UNIX) EPERM, socketpair works, io_uring EPERM, Landlock v6 SCOPE_SIGNAL
 //   9. P2-H1 regression: ledger.cpp disables core.fsmonitor / core.hooksPath / diff.external
 //  10. P2-H2 regression: git worktree works inside sandbox while <common_dir>/config & hooks stay RO
@@ -327,14 +327,14 @@ void test_untrusted_repo_toml_cannot_disable_sandbox() {
 }
 
 // ============================================================================
-// 6. CLI Smoke: ./mako --help shows mako v4.4 & --no-sandbox
+// 6. CLI Smoke: ./mako --help shows mako v4.5 & --no-sandbox
 // ============================================================================
 void test_cli_help_and_no_sandbox_flag() {
-    std::cout << "[TEST 6] CLI smoke: ./mako --help shows mako v4.4 and --no-sandbox...\n";
+    std::cout << "[TEST 6] CLI smoke: ./mako --help shows mako v4.5 and --no-sandbox...\n";
     const std::string bin = resolve_mako_binary();
     auto help = wh::run_process_isolated(bin, {"--help"}, ".", {}, {}, "", nullptr, 10000);
     CHECK(help.exit_code == 0);
-    CHECK(help.stdout_data.find("mako v4.4") != std::string::npos);
+    CHECK(help.stdout_data.find("mako v4.5") != std::string::npos);
     CHECK(help.stdout_data.find("--no-sandbox") != std::string::npos);
     CHECK(help.stdout_data.find("Landlock") != std::string::npos);
 

@@ -3,6 +3,7 @@
 #include "harness/goal_runner.hpp"
 #include "harness/cli_providers.hpp"
 #include "harness/platform.hpp"
+#include "harness/provider_failover.hpp"
 #include "storage/mako_store.hpp"
 
 #include <cstdlib>
@@ -30,9 +31,16 @@ std::string resolve_session_db_path(const CliOptions& opts, const std::string& w
 
 void record_headless_costs(storage::MakoStore& store, const std::string& session_id,
                            const HarnessConfig& cfg, bool mock, const std::vector<UsageStats>& rounds) {
-    const bool local = mock || is_loopback_endpoint_url(cfg.endpoint);
+    const bool base_local = mock || is_loopback_endpoint_url(cfg.endpoint);
+    const std::string base_provider = mock ? "mock" : cfg.provider;
     for (const auto& u : rounds) {
-        if (!store.record_turn_cost(session_id, mock ? "mock" : cfg.provider, cfg.model_name, u, local))
+        const bool eff_local = u.failover_used
+            ? is_local_endpoint_url(u.provider_endpoint)
+            : base_local;
+        const std::string eff_provider = u.failover_used
+            ? failover_provider_label(u.provider_endpoint)
+            : base_provider;
+        if (!store.record_turn_cost(session_id, eff_provider, cfg.model_name, u, eff_local))
             std::cerr << "[session] Failed to record turn cost\n";
     }
 }

@@ -793,6 +793,8 @@ AgentEngine::TurnResult AgentEngine::run_tool_rounds(const std::string& user_pro
         std::string round_loop_detail;
         const bool can_retry_loop =
             (loop_recoveries < kMaxLoopRecoveries && round < effective_max_rounds);
+        bool round_failover = false;
+        std::string round_endpoint;
         {
             StreamCancelScope cancel_scope(cb.cancel_flag);
             CompletionOptions call_opts;
@@ -801,6 +803,10 @@ AgentEngine::TurnResult AgentEngine::run_tool_rounds(const std::string& user_pro
             call_opts.on_failover = [&](const std::string& endpoint) {
                 res.failover_used = true;
                 res.provider_endpoint_used = endpoint;
+                round_failover = true;
+                round_endpoint = endpoint;
+                last_usage = UsageStats{};
+                got_usage = false;
             };
             if (reads.enabled()) {
                 call_opts.on_tool_call_ready = [&](size_t index, const ToolCall& tc) {
@@ -924,6 +930,8 @@ AgentEngine::TurnResult AgentEngine::run_tool_rounds(const std::string& user_pro
         if (!ok || cancelled) {
             // Count failed requests as rounds too, without inventing usage for them.
             if (!got_usage) last_usage.measured = false;
+            last_usage.failover_used = round_failover;
+            last_usage.provider_endpoint = round_endpoint;
             res.round_usage.push_back(last_usage);
             record_llm_span(false, tokenizer_.count_tokens(acc_reasoning + acc_content),
                             cancelled ? "Cancelled by user" : (err.empty() ? "provider request failed" : err));
@@ -1091,6 +1099,8 @@ AgentEngine::TurnResult AgentEngine::run_tool_rounds(const std::string& user_pro
             if (last_usage.prompt_tokens > 0) {
                 tokenizer_.reconcile_usage(est_prompt_tokens, last_usage.prompt_tokens);
             }
+            last_usage.failover_used = round_failover;
+            last_usage.provider_endpoint = round_endpoint;
             res.round_usage.push_back(last_usage);
             cockpit_.record_turn_usage(last_usage, now_ms());
         } else {
@@ -1099,6 +1109,8 @@ AgentEngine::TurnResult AgentEngine::run_tool_rounds(const std::string& user_pro
             synth.cached_tokens     = 0; // the server reported nothing; a frozen prefix is not a cache hit
             synth.measured          = false;
             synth.completion_tokens = am_tokens;
+            synth.failover_used     = round_failover;
+            synth.provider_endpoint = round_endpoint;
             res.round_usage.push_back(synth);
             cockpit_.record_turn_usage(synth, now_ms());
         }

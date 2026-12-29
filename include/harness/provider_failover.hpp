@@ -3,8 +3,16 @@
 #include "provider.hpp"
 
 #include <memory>
+#include <string>
+#include <string_view>
 
 namespace wh {
+
+// Hardened authority check (returns true only for valid http(s) loopback endpoints).
+bool is_local_endpoint_url(std::string_view url);
+
+// Sanitized provenance label ("failover:<host[:port]>") with no credentials, path, or query.
+std::string failover_provider_label(std::string_view url);
 
 // Only streaming chat is eligible. Status checks and auxiliary calls stay on the primary.
 class FailoverProvider final : public LlmProvider {

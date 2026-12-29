@@ -272,6 +272,20 @@ void goals(const fs::path& root) {
     CHECK(run_goal_verifier(cfg, "touch expired", std::chrono::steady_clock::now()).timed_out);
     CHECK(!fs::exists(root / "expired"));
 
+    // Mandatory sandbox invariant: --no-sandbox must never bypass Landlock + Seccomp on --goal-verify.
+    auto unsandboxed = cfg;
+    unsandboxed.sandbox_enabled = false;
+    auto blocked_verifier = run_goal_verifier(unsandboxed, "touch unsandboxed_ran");
+    CHECK(blocked_verifier.exit_code == 126);
+    CHECK(blocked_verifier.error.find("--no-sandbox") != std::string::npos);
+    CHECK(!fs::exists(root / "unsandboxed_ran"));
+    auto no_sandbox_provider = std::make_shared<MockProvider>();
+    AgentEngine no_sandbox_engine(unsandboxed, no_sandbox_provider);
+    auto refused_goal = run_goal(no_sandbox_engine, store, GoalOptions{"Should refuse", "true"});
+    CHECK(refused_goal.stop_reason == TurnStopReason::Error);
+    CHECK(refused_goal.reason.find("--no-sandbox") != std::string::npos);
+    CHECK(no_sandbox_provider->call_count() == 0 && refused_goal.verify_attempts == 0);
+
     // Exhaustion within a multi-request turn must stop before even the first proposed write.
     const ToolCall write{"write", "write_file", R"({"path":"blocked","content":"no"})"};
     for (const auto& cap : {"tokens_exceeded", "usd_exceeded", "unknown cost under --max-usd cap"}) {
@@ -366,6 +380,10 @@ void cli(const fs::path& root) {
     CHECK(run({"--mock", "--goal", "check", "--goal-verify", "true", "--max-usd", "nan"}).exit_code == 1);
     CHECK(run({"--mock", "--goal", "check", "--goal-verify", "true", "--max-tokens", "2x"}).exit_code == 1);
     CHECK(run({"--mock", "--goal", "check"}).exit_code == 1);
+    auto no_sb_cli = run({"--no-sandbox", "--mock", "--goal", "check", "--goal-verify", "true"});
+    CHECK(no_sb_cli.exit_code == 1);
+    CHECK(no_sb_cli.stdout_data.find("[goal] status=FAILED") != std::string::npos);
+    CHECK(no_sb_cli.stdout_data.find("--no-sandbox") != std::string::npos);
 }
 } // namespace
 

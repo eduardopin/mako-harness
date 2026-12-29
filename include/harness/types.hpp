@@ -540,6 +540,8 @@ struct UsageStats {
     float    prefill_tok_s     = 0.0f;
     bool     measured          = true;  // false: the server sent no usage, token counts are estimates
     std::optional<double> billed_usd = std::nullopt; // only an explicit provider charge, including zero
+    std::string provider_endpoint; // effective endpoint when failover served this round
+    bool        failover_used     = false;
 };
 
 struct ProviderChunk {

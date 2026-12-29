@@ -35,7 +35,7 @@ namespace wh::cli {
 
 void print_help(const char* argv0) {
     std::printf(
-        "mako v4.4 (Cross-Platform C++20 Agentic IDE · Multimodal · Sovereign Memory · Open Protocols MCP/ACP)\n"
+        "mako v4.5 (Cross-Platform C++20 Agentic IDE · Multimodal · Sovereign Memory · Open Protocols MCP/ACP)\n"
         "Platform: %s\n"
         "Usage: %s [subcommand | options]\n\n"
         "Subcommands (Open Protocols & Self-Configuration):\n"
@@ -62,7 +62,10 @@ void print_help(const char* argv0) {
         "  --warpgrid-status                Probe live WarpGrid /status + Advisor actions and exit\n"
         "  --demo                           Launch TUI pre-populated with multi-Space showcase state\n"
         "  --snapshot                       Render one frame to stdout and exit (great for preview/CI)\n"
-        "  --prompt <text>                  Headless CLI mode: run one agent turn and print response + Cockpit\n\n"
+        "  --prompt <text>                  Headless CLI mode: run one agent turn and print response + Cockpit\n"
+        "  --goal <text> --goal-verify <cmd> Autonomous goal loop with sandboxed verifier & budget caps\n"
+        "  --max-tokens <N> --max-usd <X>   Transactional token / post-request USD caps for --goal\n"
+        "  --max-wall-sec <N> --max-verify-retries <N>  Wall-clock cap & verifier retry cap (default: 2)\n\n"
         "Session, Daemon, Security & Terminal:\n"
         "  --resume [id]                    Resume latest (default: last) or specific SQLite session from MakoStore\n"
         "  --db <path>                      SQLite session database path (default: $XDG_STATE_HOME/mako/mako.db)\n"
@@ -954,7 +957,7 @@ int run_warpgrid_status_mode(const CliOptions& opts,
 int run_skills_mode(const std::string& workspace) {
     auto proj = wh::load_project_instructions(workspace);
     auto sks  = wh::discover_skills(workspace);
-    std::printf("mako v4.4 — AGENTS.md & Progressive Skills (%zu instructions, %zu skills)\n",
+    std::printf("mako v4.5 — AGENTS.md & Progressive Skills (%zu instructions, %zu skills)\n",
                 proj.source_files.size(), sks.size());
     std::printf("  Fontes: %s\n\n", wh::format_skills_source_summary(sks).c_str());
     for (const auto& f : proj.source_files) {
@@ -977,7 +980,7 @@ int run_map_mode(const std::string& workspace) {
 
 int run_models_mode() {
     const auto& cat = wh::builtin_model_catalog();
-    std::printf("mako v4.4 Model Catalog (%zu built-in models + live /v1/models support for OpenRouter/DeepInfra/WarpGrid/Ollama)\n\n",
+    std::printf("mako v4.5 Model Catalog (%zu built-in models + live /v1/models support for OpenRouter/DeepInfra/WarpGrid/Ollama)\n\n",
                 cat.size());
     std::printf("%-38s %-10s %8s %8s %6s %5s %5s\n",
                 "MODEL ID", "PROVIDER", "HARD CTX", "SWEET", "CACHE", "TOOL", "THINK");
@@ -1277,7 +1280,7 @@ int run_setup_or_profiles_mode(const wh::HarnessConfig& cfg,
                                const wh::ProfileManager& profile_mgr,
                                const wh::DiscoveryResult& disc) {
     auto caps = wh::query_platform_capabilities();
-    std::printf("mako v4.4 — Setup & Conexoes Automaticas\n");
+    std::printf("mako v4.5 — Setup & Conexoes Automaticas\n");
     std::printf("Platform: %s (%s)\n", wh::platform_kind_name(caps.os), caps.summary.c_str());
     if (!disc.summary.empty()) std::printf("Auto-discovery: %s\n", disc.summary.c_str());
     std::printf("Default profile (herdado por todos os Spaces/Panes): %s\n\n",
@@ -1310,7 +1313,7 @@ int run_setup_or_profiles_mode(const wh::HarnessConfig& cfg,
 int run_mcp_list_mode(const wh::HarnessConfig& cfg) {
     auto denv = wh::make_default_discovery_env(cfg.workspace_dir);
     auto ints = wh::discover_integrations(denv, cfg.collie_enabled, cfg.collie_socket_path);
-    std::printf("mako v4.4 — Integracoes & MCPs Ativos (%zu encontrados)\n\n", ints.size());
+    std::printf("mako v4.5 — Integracoes & MCPs Ativos (%zu encontrados)\n\n", ints.size());
     for (const auto& it : ints) {
         const char* dot = it.connected ? "●" : (it.enabled ? "○" : "✗");
         std::printf("  %s %-24s kind=%-8s status=%-12s source=%-20s target=%s\n",

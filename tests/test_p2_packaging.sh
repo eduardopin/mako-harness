@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# End-to-end verification test suite for P2 Packaging (WarpGrid + MAKO Suite 4.4.0).
+# End-to-end verification test suite for P2 Packaging (WarpGrid + MAKO Suite 4.5.0).
 #
 # Verifies:
 #   1. bash -n syntax check on packaging/build_suite_bundle.sh
-#   2. Full Suite 4.4.0 bundle build from prebuilt release artifacts (+ optional WarpGrid bin)
+#   2. Full Suite 4.5.0 bundle build from prebuilt release artifacts (+ optional WarpGrid bin)
 #   3. Bundle verify_bundle.sh (SHA-256, live ldd 0 external deps, CLI --help/--version,
 #      mako-qwen bash -n, Collie Trick check, JSON Schema Draft 2020-12 + 12 MiB budget)
 #   4. Tarball + .tar.gz.sha256 integrity
@@ -66,7 +66,7 @@ assert_symlink() {
   fi
 }
 
-echo "=== P2 Packaging Verification: WarpGrid + MAKO Suite 4.4.0 ==="
+echo "=== P2 Packaging Verification: WarpGrid + MAKO Suite 4.5.0 ==="
 
 # 1. Syntax check on packaging/build_suite_bundle.sh
 if [[ -x "${BUILDER}" ]] && bash -n "${BUILDER}"; then
@@ -75,7 +75,7 @@ else
   fail "packaging/build_suite_bundle.sh missing, not executable, or syntax error"
 fi
 
-# 2. Build real Suite 4.4.0 bundle
+# 2. Build real Suite 4.5.0 bundle
 mkdir -p "${NEG_OUT}"
 MAKO_FOR_TEST="${REPO_ROOT}/mako"
 MAKO_RAW_SIZE="$(stat -c%s "${MAKO_FOR_TEST}")"
@@ -105,7 +105,7 @@ else
 fi
 
 if "${BUILDER}" "${BUILD_ARGS[@]}"; then
-  ok "build_suite_bundle.sh built Suite 4.4.0 bundle"
+  ok "build_suite_bundle.sh built Suite 4.5.0 bundle"
 else
   fail "build_suite_bundle.sh exited non-zero"
   exit 1
@@ -113,7 +113,7 @@ fi
 
 PLATFORM="$(uname -s | tr '[:upper:]' '[:lower:]')"
 ARCH="$(uname -m)"
-BUNDLE_NAME="warpgrid-mako-suite-4.4.0-${PLATFORM}-${ARCH}"
+BUNDLE_NAME="warpgrid-mako-suite-4.5.0-${PLATFORM}-${ARCH}"
 BUNDLE_DIR="${TEST_OUT}/${BUNDLE_NAME}"
 
 # 3. Verify bundle layout & tarball
@@ -162,8 +162,8 @@ fi
 if python3 - "${BUNDLE_DIR}/manifest.json" <<'PYEOF'
 import json, sys
 m = json.loads(open(sys.argv[1], encoding="utf-8").read())
-assert m["suite_version"] == "4.4.0", f"suite_version={m['suite_version']}"
-assert m["mako_version"] == "4.4.0", f"mako_version={m['mako_version']}"
+assert m["suite_version"] == "4.5.0", f"suite_version={m['suite_version']}"
+assert m["mako_version"] == "4.5.0", f"mako_version={m['mako_version']}"
 bins = {b["name"]: b for b in m["binaries"]}
 assert "mako" in bins and bins["mako"]["ldd_external_dep_count"] == 0
 assert bins["mako"]["size_bytes"] <= 12 * 1024 * 1024
@@ -171,7 +171,7 @@ if "mako-dash" in bins:
     assert bins["mako-dash"]["optional"] is True
 PYEOF
 then
-  ok "manifest.json metadata invariants verified (4.4.0, 0 ext ldd, <= 12 MiB, mako-dash optional)"
+  ok "manifest.json metadata invariants verified (4.5.0, 0 ext ldd, <= 12 MiB, mako-dash optional)"
 else
   fail "manifest.json metadata invariants failed"
 fi
@@ -250,10 +250,10 @@ else
   ok "builder rejects non-SemVer/traversal --mako-version '../bad'"
 fi
 
-if "${BUILDER}" --out-dir "${NEG_OUT}/traversal_out" --mako-dir "${REPO_ROOT}" --no-build --suite-version "4.4.0..1" >/dev/null 2>&1; then
+if "${BUILDER}" --out-dir "${NEG_OUT}/traversal_out" --mako-dir "${REPO_ROOT}" --no-build --suite-version "4.5.0..1" >/dev/null 2>&1; then
   fail "builder accepted --suite-version containing '..'"
 else
-  ok "builder rejects --suite-version containing '..' ('4.4.0..1')"
+  ok "builder rejects --suite-version containing '..' ('4.5.0..1')"
 fi
 
 # 10. Negative test (Codex H6): oversized (>12 MiB) mako binary fails builder BEFORE creating any .tar.gz
@@ -273,7 +273,7 @@ fi
 # 11. Negative test (Codex H6): non-ELF fake mako binary fails ELF/ldd gate BEFORE creating any .tar.gz
 mkdir -p "${NEG_OUT}/nonelf_out"
 FAKE_NONELF_MAKO="${NEG_OUT}/mako_nonelf"
-printf '#!/usr/bin/env bash\necho "mako v4.4 --no-sandbox dashboard"\n' > "${FAKE_NONELF_MAKO}"
+printf '#!/usr/bin/env bash\necho "mako v4.5 --no-sandbox dashboard"\n' > "${FAKE_NONELF_MAKO}"
 chmod 0755 "${FAKE_NONELF_MAKO}"
 if "${BUILDER}" --out-dir "${NEG_OUT}/nonelf_out" --mako-dir "${REPO_ROOT}" --mako "${FAKE_NONELF_MAKO}" --no-build --no-dash >/dev/null 2>&1; then
   fail "builder accepted non-ELF fake mako script as 0 external ldd deps"

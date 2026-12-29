@@ -1064,7 +1064,7 @@ void test_c2_rust_analyzer_and_ts_safe_init_options(const std::filesystem::path&
     write_text(ws.path / "src" / "main.rs", "fn main() {}\n");
     write_text(ws.path / "src" / "index.ts", "export const x = 1;\n");
 
-    // 1. Rust server: cargo.buildScripts.enable == false, procMacro.enable == false, clientInfo.version == "4.4.0"
+    // 1. Rust server: cargo.buildScripts.enable == false, procMacro.enable == false, clientInfo.version == "4.5.0"
     {
         wh::LspClient rs_client(wh::LspServerConfig{
             "rust",
@@ -1082,7 +1082,7 @@ void test_c2_rust_analyzer_and_ts_safe_init_options(const std::filesystem::path&
             wh::Json j;
             CHECK(wh::Json::try_parse(syms[0].name, j));
             CHECK(j.get("clientInfo").get("name").as_str() == "mako");
-            CHECK(j.get("clientInfo").get("version").as_str() == "4.4.0");
+            CHECK(j.get("clientInfo").get("version").as_str() == "4.5.0");
             CHECK(j.has("initializationOptions"));
             const auto& io = j.get("initializationOptions");
             CHECK(io.get("cargo").get("buildScripts").get("enable").is_bool());

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# WarpGrid + MAKO Suite Joint Bundle Packager (v4.4.0)
+# WarpGrid + MAKO Suite Joint Bundle Packager (v4.5.0)
 #
-# Packages MAKO Harness v4.4 production artifacts (mako + cg-har/warp-harness
+# Packages MAKO Harness v4.5 production artifacts (mako + cg-har/warp-harness
 # symlinks, mako-daemon, mako-watchdog, optional mako-dash GTK4 GUI, mako-qwen
 # launcher, warpgrid-dash Collie Trick, and optional warpgrid binary) into a
 # self-contained directory + tarball with:
@@ -18,8 +18,8 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 SCHEMA_SRC="${SCRIPT_DIR}/suite-manifest.schema.json"
 
 OUT_DIR="/tmp/mako_bundle_test"
-SUITE_VERSION="4.4.0"
-MAKO_VERSION="4.4.0"
+SUITE_VERSION="4.5.0"
+MAKO_VERSION="4.5.0"
 MAKO_DIR="${REPO_ROOT}"
 MAKO_BIN=""
 DAEMON_BIN=""
@@ -38,8 +38,8 @@ Usage: $0 [options]
 
 Options:
   --out-dir <dir>         Output directory for bundle & tarball (default: /tmp/mako_bundle_test)
-  --suite-version <ver>   Suite version string in manifest.json (default: 4.4.0)
-  --mako-version <ver>    MAKO version string in manifest.json (default: 4.4.0)
+  --suite-version <ver>   Suite version string in manifest.json (default: 4.5.0)
+  --mako-version <ver>    MAKO version string in manifest.json (default: 4.5.0)
   --mako-dir <dir>        MAKO source/build root directory (default: repo root)
   --mako <bin>            Use prebuilt mako binary (read-only copy)
   --mako-daemon <bin>     Use prebuilt mako-daemon binary (read-only copy)
@@ -285,7 +285,7 @@ fi
 # Generate install.sh before SHA256SUMS so install.sh is integrity-covered as well.
 cat > "${BUNDLE_DIR}/install.sh" <<'INSTALL_EOF'
 #!/usr/bin/env bash
-# Installer for WarpGrid + MAKO Suite Bundle (v4.4.0)
+# Installer for WarpGrid + MAKO Suite Bundle (v4.5.0)
 
 set -euo pipefail
 
@@ -418,7 +418,7 @@ cat > "${BUNDLE_DIR}/verify_bundle.sh" <<VERIFY_HEADER_EOF
 # Checks:
 #   1. Every SHA-256 checksum in manifest.json and SHA256SUMS (including verify_bundle.sh) matches
 #   2. Live 'ldd bin/mako' (with ELF magic & rc==0 check) has ZERO external .so dependencies
-#   3. 'bin/mako --help' exits 0 and prints 'mako v4.4', '--no-sandbox', and 'dashboard'
+#   3. 'bin/mako --help' exits 0 and prints 'mako v4.5', '--no-sandbox', and 'dashboard'
 #   4. 'bin/mako-daemon --help' and 'bin/mako-watchdog --help' exit 0
 #   5. If 'bin/mako-dash' is present, 'bin/mako-dash --version' exits 0
 #   6. 'bin/mako-qwen' passes 'bash -n', Collie Trick files exist, and 'collie trick check' passes (if installed)
@@ -789,9 +789,9 @@ else
   exit 1
 fi
 
-echo "[verify] Gate 3: Checking bin/mako --help (mako v4.4, --no-sandbox, dashboard) and symlinks..."
+echo "[verify] Gate 3: Checking bin/mako --help (mako v4.5, --no-sandbox, dashboard) and symlinks..."
 MAKO_HELP="$("${BUNDLE_DIR}/bin/mako" --help)"
-for needle in "mako v4.4" "--no-sandbox" "dashboard"; do
+for needle in "mako v4.5" "--no-sandbox" "dashboard"; do
   if ! grep -Fq -- "${needle}" <<<"${MAKO_HELP}"; then
     echo "[FAIL] bin/mako --help missing expected string: ${needle}" >&2
     exit 1

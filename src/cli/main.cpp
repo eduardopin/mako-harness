@@ -1,4 +1,4 @@
-// mako v4.4: Ultra-light Cross-Platform C++20 Agentic IDE & Token-Saving Cockpit.
+// mako v4.5: Ultra-light Cross-Platform C++20 Agentic IDE & Token-Saving Cockpit.
 // Entrypoint (src/cli/main.cpp): parses CLI options, loads config & auto-discovery,
 // and dispatches to subcommands, headless modes, snapshot/demo mode, or live TUI.
 
@@ -90,9 +90,6 @@ int main(int argc, char** argv) {
         std::string a = argv[i];
         if (a == "-h" || a == "--help") {
             wh::cli::print_help(argv[0]);
-            std::fprintf(stderr, "  --goal TEXT --goal-verify CMD   Run until independent verification passes\n"
-                                 "    [--max-tokens N] [--max-usd X] [--max-wall-sec S] [--max-verify-retries K]\n"
-                                 "    Zero disables a cap. Verification retries default to 2 (0..10).\n");
             return 0;
         }
         else if (a == "--goal" || a == "--goal-verify" || a == "--max-tokens" ||

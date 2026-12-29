@@ -822,7 +822,7 @@ bool LspClient::start_and_initialize(const std::string& workspace_dir,
 
     Json client_info = Json::object();
     client_info["name"]    = "mako";
-    client_info["version"] = "4.4.0";
+    client_info["version"] = "4.5.0";
     params["clientInfo"] = std::move(client_info);
 
     // P2-C2: Safe initializationOptions to prevent untrusted repo code execution

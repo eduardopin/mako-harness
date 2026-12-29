@@ -1,7 +1,9 @@
 #include "harness/agent_loop.hpp"
+#include "harness/goal_runner.hpp"
 #include "harness/provider_failover.hpp"
 #include "harness/speculative_reads.hpp"
 #include "loopback_mock_openai.hpp"
+#include "storage/mako_store.hpp"
 
 #include <algorithm>
 #include <cstdlib>
@@ -126,13 +128,16 @@ void failover(const fs::path& ws) {
     CHECK(!ordered.stream_chat({}, {}, cfg, {}, error) && error == "HTTP 502");
     CHECK(failing->call_count() == 1 && unused->call_count() == 0);
 
-    for (const auto& kind : {"content", "tool", "reasoning"}) {
+    for (const auto& kind : {"content", "tool", "reasoning", "usage"}) {
         auto partial = std::make_shared<Script>();
         partial->first = [&](auto&, auto&, const Emit& emit, auto& err) {
             ProviderChunk chunk;
             if (std::string(kind) == "content") chunk.content_delta = "partial";
             else if (std::string(kind) == "tool") chunk.tool_calls.push_back(read_a);
-            else chunk.reasoning_delta = "thinking";
+            else if (std::string(kind) == "usage") {
+                chunk.has_usage = true;
+                chunk.usage.billed_usd = 0.0;
+            } else chunk.reasoning_delta = "thinking";
             emit(chunk);
             err = "connection reset by peer";
             return false;
@@ -219,8 +224,9 @@ void live_failover(const fs::path& ws) {
     cfg.fallback_endpoints = {fallback.base_url()};
     primary.enqueue({"", "", "", "", false, 503, "temporarily unavailable"});
     fallback.enqueue({"fallback via CLI", "", "", ""});
+    const auto db_path = (ws / "headless_failover.db").string();
     auto cli = run_process_isolated(fs::absolute("./mako").string(),
-        {"--workspace", ws.string(), "--db", ":memory:", "--model", "local-test", "--endpoint", cfg.endpoint,
+        {"--workspace", ws.string(), "--db", db_path, "--model", "local-test", "--endpoint", cfg.endpoint,
          "--api-key", "redacted-key", "--fallback-endpoint", remote, "--fallback-endpoint", fallback.base_url(),
          "--speculative-reads", "--prompt", "hello"}, ws.string(),
         {{"HOME", ws.string()}, {"XDG_STATE_HOME", ws.string()}}, {}, "", nullptr, 15000);
@@ -230,6 +236,13 @@ void live_failover(const fs::path& ws) {
     CHECK(cli.stderr_data.find("[failover] refused local->remote") != std::string::npos);
     CHECK(cli.stderr_data.find("[failover] primary -> fallback") != std::string::npos);
     CHECK(cli.stderr_data.find("redacted-key") == std::string::npos);
+    storage::MakoStore cli_store;
+    CHECK(cli_store.open(db_path));
+    const auto cli_costs = cli_store.summarize_costs();
+    CHECK(cli_costs.per_model.size() == 1);
+    if (cli_costs.per_model.size() == 1) {
+        CHECK(cli_costs.per_model[0].provider_id == failover_provider_label(fallback.base_url()));
+    }
     const auto a = primary.chat_requests(), b = fallback.chat_requests();
     CHECK(a.size() == 1 && a[0].authorization == "Bearer redacted-key");
     CHECK(b.size() == 1 && b[0].authorization.empty());
@@ -489,6 +502,115 @@ void discard_reads(const fs::path& ws) {
     }
 }
 
+void failover_cost_provenance(const fs::path& ws) {
+    CHECK(is_local_endpoint_url("http://127.0.0.1:8080"));
+    CHECK(is_local_endpoint_url("http://[::1]:9000/v1"));
+    CHECK(!is_local_endpoint_url("https://api.example.com/v1"));
+    CHECK(!is_local_endpoint_url("https://user:pass@127.0.0.1:8080/v1"));
+    CHECK(failover_provider_label("https://API.Example.COM:8443/v1?k=secret") == "failover:api.example.com:8443");
+    CHECK(failover_provider_label("http://127.0.0.1:9002/v1") == "failover:127.0.0.1:9002");
+    CHECK(failover_provider_label("https://user:secret@evil.example.com/v1") == "failover:unknown");
+
+    // 1. Local primary opted into cloud failover must charge estimated remote USD and enforce --max-usd.
+    {
+        auto cfg = config(ws / "cloud");
+        cfg.provider = "warpgrid";
+        cfg.endpoint = "http://127.0.0.1:8080";
+        cfg.model_name = "gpt-4o";
+        cfg.allow_cloud_failover = true;
+        auto primary = std::make_shared<MockProvider>();
+        primary->enqueue_error("HTTP 503");
+        auto cloud = std::make_shared<MockProvider>();
+        UsageStats u;
+        u.prompt_tokens = 20000;
+        u.completion_tokens = 10000;
+        u.measured = true;
+        cloud->enqueue_text("cloud reply", "", u);
+        auto provider = std::make_shared<FailoverProvider>(
+            primary, std::vector<Fallback>{{"https://api.example.com/v1", cloud}});
+        AgentEngine engine(cfg, provider);
+        storage::MakoStore store;
+        CHECK(store.open(":memory:"));
+        GoalOptions opts{"Remote failover cost check", "true"};
+        opts.max_usd = 0.01; // 20k input + 10k output on gpt-4o exceeds $0.01
+        const auto res = run_goal(engine, store, opts, /*local_provider=*/true);
+        CHECK(res.stop_reason == TurnStopReason::BudgetExceeded);
+        CHECK(res.reason == "usd_exceeded");
+        CHECK(res.usd > 0.01 && !res.unknown_cost);
+        const auto summary = store.summarize_costs();
+        CHECK(summary.estimated_usd > 0.01 && summary.unknown_cost_tokens == 0);
+        CHECK(summary.per_model.size() == 1);
+        if (summary.per_model.size() == 1) {
+            CHECK(summary.per_model[0].provider_id == "failover:api.example.com");
+            CHECK(summary.per_model[0].model == "gpt-4o");
+            CHECK(summary.per_model[0].estimated_usd > 0.01);
+        }
+    }
+
+    // 2. Local-to-local failover keeps local locality and records sanitized failover host label.
+    {
+        auto cfg = config(ws / "local");
+        cfg.provider = "warpgrid";
+        cfg.endpoint = "http://127.0.0.1:8080";
+        cfg.model_name = "gpt-4o";
+        auto primary = std::make_shared<MockProvider>();
+        primary->enqueue_error("HTTP 503");
+        auto local_fb = std::make_shared<MockProvider>();
+        UsageStats u;
+        u.prompt_tokens = 1000;
+        u.completion_tokens = 500;
+        u.measured = true;
+        local_fb->enqueue_text("local reply", "", u);
+        auto provider = std::make_shared<FailoverProvider>(
+            primary, std::vector<Fallback>{{local, local_fb}});
+        AgentEngine engine(cfg, provider);
+        storage::MakoStore store;
+        CHECK(store.open(":memory:"));
+        const auto res = run_goal(engine, store, GoalOptions{"Local failover check", "true"}, /*local_provider=*/true);
+        CHECK(res.passed());
+        const auto summary = store.summarize_costs();
+        CHECK(summary.estimated_usd == 0.0 && summary.unknown_cost_tokens == 1500);
+        CHECK(summary.per_model.size() == 1);
+        if (summary.per_model.size() == 1) {
+            CHECK(summary.per_model[0].provider_id == "failover:127.0.0.1:9002");
+        }
+    }
+
+    // 3. Multi-round turn: round 1 fails over (tool call), round 2 succeeds on primary.
+    {
+        auto cfg = config(ws / "multi");
+        cfg.provider = "warpgrid";
+        cfg.endpoint = "http://127.0.0.1:8080";
+        cfg.model_name = "gpt-4o";
+        cfg.allow_cloud_failover = true;
+        std::ofstream(ws / "multi" / "a.txt") << "hello";
+        auto primary = std::make_shared<MockProvider>();
+        primary->enqueue_error("HTTP 503");
+        UsageStats u_primary;
+        u_primary.prompt_tokens = 200;
+        u_primary.completion_tokens = 100;
+        u_primary.measured = true;
+        primary->enqueue_text("back on primary", "", u_primary);
+        auto cloud = std::make_shared<MockProvider>();
+        UsageStats u_cloud;
+        u_cloud.prompt_tokens = 400;
+        u_cloud.completion_tokens = 50;
+        u_cloud.measured = true;
+        cloud->enqueue_tool_calls({read_a}, "", "", u_cloud);
+        auto provider = std::make_shared<FailoverProvider>(
+            primary, std::vector<Fallback>{{"https://api.example.com/v1", cloud}});
+        AgentEngine engine(cfg, provider);
+        const auto turn = engine.run_turn("read a.txt");
+        CHECK(turn.ok && turn.failover_used && turn.round_usage.size() == 2);
+        if (turn.round_usage.size() == 2) {
+            CHECK(turn.round_usage[0].failover_used);
+            CHECK(turn.round_usage[0].provider_endpoint == "https://api.example.com/v1");
+            CHECK(!turn.round_usage[1].failover_used);
+            CHECK(turn.round_usage[1].provider_endpoint.empty());
+        }
+    }
+}
+
 } // namespace
 
 int main() {
@@ -500,6 +622,7 @@ int main() {
     failover(root / "failover");
     privacy(root / "privacy");
     live_failover(root / "cli");
+    failover_cost_provenance(root / "cost");
     pool_tests(root / "pool");
     gates(root / "gates");
     live_reads(root / "live");

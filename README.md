@@ -92,6 +92,9 @@ Read the full engineering breakdown in **[docs/ARCHITECTURE.md](./docs/ARCHITECT
 - **Hashline Edit Protocol (`src/core/hashline.cpp`):** References lines by 2-hex content anchors (`12#a4|...`) with optional SHA-12 mid-range drift checks — slashing local decode tokens by **40–61%**.
 - **Sovereign SQLite3 WAL + Shadow Git (`src/storage/`):** Unified `.mako/mako.db` (DAG conversation branching with recursive CTE/LCA, `O(page)` byte-offset pagination for 100K+ turns, FTS5 BM25 cross-session search) plus an isolated `.mako/checkpoints.git` for instant 3-way restore (`FilesOnly`, `ConversationOnly`, `Both`) that never touches your real `.git/`.
 - **24-bit Terminal Workbench & Detached Daemon (`src/tui/`, `src/daemon/`):** Embedded `libvterm` terminal, multi-space project tree, draggable chat scrollbars, side-by-side diff approval (`[a]`/`[r]`/`[A]`/`[z]`), inline `CTX`/`EFF`/`TOT` Cockpit bars, persistent `mako-daemon` PTY sessions, plus native **MCP**, **ACP** (Zed/JetBrains), **LSP**, and **Collie** remote wire.
+- **Autonomous `--goal` Loop & Mandatory Sandboxed Verifier (`src/runtime/goal_runner.cpp`):** Runs an autonomous CLI edit → verify → repair loop (`--goal` / `--goal-verify`, plus interactive `/goal` in TUI) bounded on CLI by transactional SQLite caps (`--max-tokens`, post-request `--max-usd`, `--max-wall-sec`, `--max-verify-retries`), feeding Mingbird linear-time compiler/test diagnostics (`[ERROR_DIAGNOSTICS]`) back to the model while refusing `--no-sandbox` fail-closed.
+- **Cost Provenance, A/B Harness Benchmarking & Safe Skill Drafts (`src/cli/cli_stats.cpp`, `src/core/harness_compare.cpp`, `src/ecosystem/skill_crystallize.cpp`):** `mako stats` tracks `measured`, `estimated`, and `unknown` token costs in SQLite (with post-failover endpoint provenance), `mako harness-compare` benchmarks two TOML harness configs head-to-head on the same prompt, and `mako skill crystallize` extracts redacted reusable skill drafts for human review.
+- **Resilience & Declarative Governance (`src/runtime/policy_rules.cpp`, `src/runtime/provider_failover.cpp`, `src/runtime/speculative_reads.cpp`):** Restrictive `[policy]` path/command rules, safe pre-approval `HookAction::Rewrite` (max 1 rewrite, same tool, full post-rewrite re-validation), ordered `--fallback-endpoint` failover with a default-deny local→cloud privacy barrier, opt-in `--speculative-reads` during streaming, and daemon RSS telemetry (`src/daemon/daemon_rss.cpp`).
 - **Defense-in-Depth Security ([SECURITY.md](./SECURITY.md), `src/runtime/sandbox_otel.cpp`, `src/runtime/shell_safety.cpp`):** Linux **Landlock + Seccomp-BPF** child confinement as primary kernel boundary, unified lexical shell safety classifier + **fail-closed headless `AUTO`** (`exit=3` without an interactive approver), opt-in Bubblewrap, CAS disk writes, symlink-escape rejection, automatic credential redaction, and OpenTelemetry/Langfuse JSONL trace export (`--trace`).
 
 ---
@@ -115,7 +118,7 @@ cd warpgrid-mako-suite-*-linux-*
 git clone https://github.com/eduardopin/mako-harness.git
 cd mako-harness
 make -j2 mako
-python3 tests/journey_e2e.py .   # Run 32-check real-user E2E verification
+python3 tests/journey_e2e.py .   # Run 40-check real-user E2E verification
 ```
 
 ### 2. Pair with [CG/lab WarpGrid](https://github.com/cglab-public/warpgrid) *(Recommended)*
@@ -134,10 +137,14 @@ cp warp-harness.toml.example warp-harness.toml
 ./mako --demo
 ```
 
-### 4. Headless CLI, MCP Server, ACP Bridge & Live Telemetry
+### 4. Headless CLI, Autonomous `--goal`, Cost Provenance, MCP/ACP & Live Telemetry
 
 ```bash
 ./mako --prompt "Audit src/core/loop_guard.cpp for edge cases"   # Single headless turn
+./mako --goal "Fix failing unit test" --goal-verify "ctest --output-on-failure" --max-tokens 60000 --max-wall-sec 180
+./mako stats --json                                               # Measured / estimated / unknown cost provenance
+./mako harness-compare --baseline a.toml --candidate b.toml --prompt "Summarize src/core" --json
+./mako skill crystallize --name release-check                     # Export redacted draft skill for review
 ./mako mcp                                                        # Run as stdio MCP server
 ./mako acp                                                        # Run as ACP editor bridge (Zed/JetBrains)
 ./mako status-wg --endpoint http://127.0.0.1:38471                # Inspect live CG/lab WarpGrid telemetry

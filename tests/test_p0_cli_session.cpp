@@ -4,7 +4,7 @@
 //   3. Headless --auto-approve / --yolo persists write_file edits on disk (preview_edits=false)
 //      + multi-round stdout newline separation (never concatenates round text)
 //   4. SQLite MakoStore session persistence + --resume [last|<id>] restores prior turns verbatim
-//   5. Updated mako v4.4 CLI banners & --help documentation
+//   5. Updated mako v4.5 CLI banners & --help documentation
 //   6. Headless --auto-approve blocks destructive shell commands; --trace writes spans or fails up front
 
 #include "../src/cli/cli_internal.hpp"
@@ -457,12 +457,13 @@ void test_e2e_sqlite_session_resume() {
 }
 
 // ============================================================================
-// Test 6: CLI --help Banner Check (mako v4.4, no stale v3.0 / v2.3)
+// Test 6: CLI --help Banner Check (mako v4.5, no stale v3.0 / v2.3)
 // ============================================================================
 void test_cli_banners() {
     auto res = wh::run_process_isolated(resolve_mako_binary(), {"--help"}, ".", {}, {}, "", nullptr, 10000);
     CHECK(res.exit_code == 0);
-    CHECK(res.stdout_data.find("mako v4.4") != std::string::npos);
+    CHECK(res.stderr_data.empty());
+    CHECK(res.stdout_data.find("mako v4.5") != std::string::npos);
     CHECK(res.stdout_data.find("mako v3.0") == std::string::npos);
     CHECK(res.stdout_data.find("warp-harness v2.3") == std::string::npos);
     CHECK(res.stdout_data.find("--no-sandbox") != std::string::npos);
@@ -470,18 +471,21 @@ void test_cli_banners() {
     CHECK(res.stdout_data.find("--yolo") != std::string::npos);
     CHECK(res.stdout_data.find("--resume") != std::string::npos);
     CHECK(res.stdout_data.find("--max-tool-rounds") != std::string::npos);
+    const auto goal_pos = res.stdout_data.find("--goal ");
+    CHECK(goal_pos != std::string::npos);
+    CHECK(res.stdout_data.find("--goal ", goal_pos + 7) == std::string::npos);
     CHECK(res.stdout_data.find("--collie") != std::string::npos);
     CHECK(res.stdout_data.find("--no-collie") != std::string::npos);
     CHECK(res.stdout_data.find("dashboard") != std::string::npos);
 
     auto sk = wh::run_process_isolated(resolve_mako_binary(), {"--skills"}, ".", {}, {}, "", nullptr, 10000);
     CHECK(sk.exit_code == 0);
-    CHECK(sk.stdout_data.find("mako v4.4") != std::string::npos);
+    CHECK(sk.stdout_data.find("mako v4.5") != std::string::npos);
     CHECK(sk.stdout_data.find("mako v3.0") == std::string::npos);
 
     auto md = wh::run_process_isolated(resolve_mako_binary(), {"--models"}, ".", {}, {}, "", nullptr, 10000);
     CHECK(md.exit_code == 0);
-    CHECK(md.stdout_data.find("mako v4.4") != std::string::npos);
+    CHECK(md.stdout_data.find("mako v4.5") != std::string::npos);
 }
 
 // ============================================================================

@@ -208,18 +208,31 @@ Edits reference compact anchors (`LINE#HH`) via `ReplaceRange`, `InsertAfter`, o
 
 ---
 
+## 11. Autonomous Goal Loops, Governance, Failover & Provenance (v4.5)
+
+**Source:** `src/runtime/goal_runner.cpp`, `src/core/diagnostics.cpp`, `src/runtime/policy_rules.cpp`, `src/runtime/provider_failover.cpp`, `src/runtime/speculative_reads.cpp`, `src/core/harness_compare.cpp`, `src/ecosystem/skill_crystallize.cpp`, `src/cli/cli_stats.cpp`, `src/daemon/daemon_rss.cpp`
+
+- **Autonomous CLI `--goal` / `--goal-verify` (`goal_runner.cpp`, plus interactive TUI `/goal`):** Snapshots options before any model or hook runs, enforces atomic SQLite `goals` spend caps on CLI (`--max-tokens`, post-request `--max-usd` settled before any tool/write/retry, `--max-wall-sec`, `--max-verify-retries`), feeds linear-time `[ERROR_DIAGNOSTICS]` (`diagnostics.cpp`) back into repair turns, and **unconditionally enforces Landlock + Seccomp-BPF** on `--goal-verify` (failing closed on `--no-sandbox`).
+- **3-Failure Repeat Cutoff & Poll Guard (`loop_guard.cpp`):** Blocks commands/tools that fail repeatedly (3 failures -> deterministic wrap-up) while allowing bounded polling tools without false positives.
+- **Declarative `[policy]` & Safe `HookAction::Rewrite` (`policy_rules.cpp`, `tools_registry.cpp`):** Supports restrictive `path_deny` / `command_deny` workspace policies (cannot loosen built-in safety) and pre-approval argument rewrites capped at 1 rewrite on the same tool with full post-rewrite policy, symlink, and shell-safety re-validation plus SHA-256 audit logs.
+- **Safe Provider Failover & Speculative Reads (`provider_failover.cpp`, `speculative_reads.cpp`):** `--fallback-endpoint` allows a single pre-emission failover on transient errors (`429/500/502/503/504`, connection/timeout), enforcing a **default-deny local→cloud privacy barrier** unless `--allow-cloud-failover` is explicitly set, stripping primary API keys on failover, and stamping per-round failover endpoint provenance (`failover:<host[:port]>`) into `UsageStats` for accurate `--max-usd` caps and `mako stats`. Opt-in `--speculative-reads` pre-executes eligible read-only workspace tools while streaming and discards speculative results on truncation, cancellation, or error.
+- **Cost Provenance, Harness² A/B & Safe Skill Drafts (`cli_stats.cpp`, `harness_compare.cpp`, `skill_crystallize.cpp`, `daemon_rss.cpp`):** `mako stats` separates `measured_usd`, `estimated_usd`, and `unknown_cost_tokens` in SQLite; `mako harness-compare` runs side-by-side TOML harness evaluations; `mako skill crystallize` saves redacted draft skills into `.mako/skills-drafts/` for human review; `mako-daemon` reports live RSS telemetry.
+
+---
+
 ## Codebase Map
 
 | Directory | Role |
 |---|---|
-| `src/core/`, `include/harness/` | `PrefixCacheGuardian`, `LoopGuard`, `ThreeTierCompactor`, `Hashline`, `Harness2`, `FastTokenizer`, `Cockpit`, `AgentBus`, `Spaces`, `Config` |
-| `src/runtime/` | Modular runtime (`<= 1,500` LOC per file): `agent_loop*.cpp`, `tools_*.cpp`, `shell_safety.cpp`, `sandbox_kernel.cpp` + `sandbox_otel.cpp`, `cli_providers*.cpp`, `mcp_*.cpp`, `protocols*.cpp`, `lsp_*.cpp`, `memory*.cpp`, `worktree_subagent.cpp`, `hooks*.cpp`, `collie_*.cpp` |
+| `src/core/`, `include/harness/` | `PrefixCacheGuardian`, `LoopGuard`, `Diagnostics`, `HarnessCompare`, `ThreeTierCompactor`, `Hashline`, `Harness2`, `FastTokenizer`, `Cockpit`, `AgentBus`, `Spaces`, `Config` |
+| `src/runtime/` | Modular runtime (`<= 1,500` LOC per file): `agent_loop*.cpp`, `goal_runner.cpp`, `policy_rules.cpp`, `provider_failover.cpp`, `speculative_reads.cpp`, `tools_*.cpp`, `shell_safety.cpp`, `sandbox_kernel.cpp` + `sandbox_otel.cpp`, `cli_providers*.cpp`, `mcp_*.cpp`, `protocols*.cpp`, `lsp_*.cpp`, `memory*.cpp`, `worktree_subagent.cpp`, `hooks*.cpp`, `collie_*.cpp` |
 | `src/warpgrid/`, `include/warpgrid/` | Native **CG/lab WarpGrid** v1 Telemetry (`GET /status`, SSE), Authenticated Control (`AF_UNIX`/`Bearer`), and `WarpGridAdvisor` |
 | `src/supervisor/`, `include/supervisor/` | L1–L7 `SupervisorFunnel` (mid-turn + end-of-turn), `LinearRegex` (TTSR Thompson NFA + Lazy DFA), `ShadowModeRecorder` |
 | `src/watchdog/`, `include/watchdog/` | Standalone `mako-watchdog` process (L8 advisory-only `CpuSlmBackend` + tabular baseline; opt-in worker) |
-| `src/storage/`, `include/storage/` | `MakoStore` (SQLite3 WAL + DAG + FTS5) and `ShadowGit` 3-way checkpoint tracker |
+| `src/storage/`, `include/storage/` | `MakoStore` (SQLite3 WAL + DAG + FTS5 + `turn_costs` + `goals`) and `ShadowGit` 3-way checkpoint tracker |
+| `src/ecosystem/` | Safe Hermes `skill_crystallize.cpp` draft extractor, skills/agents discovery, model catalog |
 | `src/tui/`, `include/tui/` | 24-bit TrueColor TUI workbench, inline Cockpit bars, draggable scrollbars, diff review, embedded `libvterm` |
-| `src/daemon/`, `include/daemon/` | Detached `mako-daemon` (`epoll`, `signalfd`, `PtyManager`, IPC protocol) |
+| `src/daemon/`, `include/daemon/` | Detached `mako-daemon` (`epoll`, `signalfd`, `PtyManager`, `daemon_rss.cpp`, IPC protocol) |
 | `src/dash/` | `mako-dash` native GTK live dashboard |
-| `src/cli/` | `mako` entrypoint, headless CLI, subcommands (`mcp`, `acp`, `status-wg`, `collie-serve`, `--demo`), and modular TUI wiring (`tui_wiring_{core,session,commands,integrations,callbacks,collie}.cpp`, each `<= 1,500` LOC) |
-| `tests/`, `bench/` | Deterministic offline C++20 unit suites (`50+` Make/CTest targets), `tests/journey_e2e.py` (32-check live binary E2E), packaging gates, and hot-path benchmarks |
+| `src/cli/` | `mako` entrypoint, headless CLI, subcommands (`mcp`, `acp`, `stats`, `harness-compare`, `skill crystallize`, `status-wg`, `collie-serve`, `--goal`, `--demo`), and modular TUI wiring (`tui_wiring_{core,session,commands,integrations,callbacks,collie}.cpp`, each `<= 1,500` LOC) |
+| `tests/`, `bench/` | Deterministic offline C++20 unit suites (`50+` Make/CTest targets including `test_v45_wave1/2/3`), `tests/journey_e2e.py` (40-check live binary E2E), packaging gates, and hot-path benchmarks |
